@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DHGui — debug GUI panel</title>
+    <meta name="title" content="DHGui — debug GUI panel" />
+    <meta name="description" content="DHGui is a modern, dependency-free GUI panel for debugging and tuning parameters in the browser." />
+    <meta name="robots" content="index, follow" />
+    <meta name="author" content="Michael Chistyakov" />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="canonical" href="https://michaelchistyakov.com/projects/dhgui/" />
+
+    <link rel="icon" href="assets/images/favicons/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" type="image/x-icon" sizes="32x32" href="assets/images/favicons/32.ico" />
+    <link rel="icon" type="image/png" sizes="16x16" href="assets/images/favicons/16.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="assets/images/favicons/32.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="assets/images/favicons/48.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="assets/images/favicons/192.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="assets/images/favicons/512.png" />
+    <link rel="apple-touch-icon" href="assets/images/favicons/180.png" />
+    <link rel="manifest" href="assets/manifest.webmanifest" />
+
+    <meta property="og:title" content="DHGui — debug GUI panel" />
+    <meta property="og:description" content="A modern, dependency-free GUI panel for debugging and tuning parameters in the browser." />
+    <meta property="og:url" content="https://michaelchistyakov.com/projects/dhgui/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Michael Chistyakov" />
+    <meta property="og:image" content="./assets/images/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="DHGui — debug GUI panel" />
+    <meta name="twitter:description" content="A modern, dependency-free GUI panel for debugging and tuning parameters in the browser." />
+    <meta name="twitter:image" content="./assets/images/og-image.png" />
+
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "DHGui",
+      "url": "https://michaelchistyakov.com/projects/dhgui/",
+      "description": "GUI panel for debugging and tuning parameters in the browser",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Web",
+      "author": {
+        "@type": "Person",
+        "name": "Michael Chistyakov",
+        "alternateName": "Михаил Чистяков",
+        "url": "https://michaelchistyakov.com",
+        "jobTitle": "Front-end & Interactions Developer",
+        "sameAs": [
+          "https://github.com/MichaelChistyakov",
+          "https://www.youtube.com/@michael.chistyakov",
+          "https://t.me/michael_chistyakov",
+          "https://www.linkedin.com/in/michaelchistyakov/"
+        ]
+      }
+    }
+    </script>
+  </head>
+  <body>
+    <div class="layout">
+      <aside class="info">
+        <span class="badge">v1.07</span>
+        <h1>DHGui</h1>
+        <p class="lead">
+          A modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
+          Drop in a single file, bind your settings object, and iterate in real time.
+        </p>
+
+        <h2>Features</h2>
+        <ul class="features">
+          <li>Controllers: int, float, color, checkbox, select, button, text, image, canvas</li>
+          <li>Nested folders with smooth expand/collapse animations</li>
+          <li>Auto-generate UI from objects via <code>import()</code> and <code>connect()</code></li>
+          <li>Export / persist state with <code>exportJSON()</code>, <code>saveLocal()</code>, <code>loadLocal()</code></li>
+          <li>Draggable panel, resizable width, shake gesture to toggle folders</li>
+          <li>Dark &amp; light themes, style isolation via Shadow DOM</li>
+          <li>Viewport-fixed layout with a compact mode on narrow screens</li>
+        </ul>
+
+        <h2>Quick start</h2>
+        <p class="code-caption">Create a panel and attach it to the page.</p>
+        <pre class="code-block"><code class="language-javascript">import DHGui from './DHGui.js';
+
+const gui = new DHGui('Settings', document.body);
+gui.show();</code></pre>
+
+        <h2>Manual controllers</h2>
+        <p class="code-caption">Add controls one by one and react to changes.</p>
+        <pre class="code-block"><code class="language-javascript">const speed = gui.int('Speed', 5, 0, 10);
+const color = gui.color('Background', '#2563eb');
+
+speed.onChange((value) => {
+  console.log('Speed:', value);
+});
+
+gui.button('Reset', () => gui.reset());</code></pre>
+
+        <h2>Bind a settings object</h2>
+        <p class="code-caption">
+          <code>connect()</code> walks your object, creates folders for nested properties,
+          and keeps controllers in sync with the source data.
+        </p>
+        <pre class="code-block"><code class="language-javascript">import Settings from './Settings.js';
+
+const gui = new DHGui('Debug', document.body);
+gui.connect(Settings, 4);</code></pre>
+
+        <h2>Image &amp; canvas previews</h2>
+        <p class="code-caption">
+          Embed static images or live <code>HTMLCanvasElement</code> previews inside the panel.
+        </p>
+        <pre class="code-block"><code class="language-javascript">const media = gui.folder('Media');
+
+media.image('./assets/images/sample.png');
+media.canvas(myCanvasElement);</code></pre>
+
+        <h2>API reference</h2>
+        <p class="code-caption">
+          Public methods on <code>DHGui</code> and nested <code>Folder</code> instances.
+          Controller factory methods are available on both.
+        </p>
+
+        <h3>Constructor</h3>
+        <ul class="api">
+          <li><code>new DHGui(title?, container?, width?)</code> — create a panel (defaults: <code>'DHGui'</code>, <code>document.body</code>, <code>280</code>)</li>
+        </ul>
+
+        <h3>Controllers</h3>
+        <ul class="api">
+          <li><code>int(name, value?, min?, max?)</code> — integer slider + input</li>
+          <li><code>float(name, value?, min?, max?)</code> — float slider + input</li>
+          <li><code>color(name, value?)</code> — color picker (hex)</li>
+          <li><code>checkbox(name, value?)</code> — boolean toggle</li>
+          <li><code>select(name, values, selectedValue?)</code> — dropdown</li>
+          <li><code>button(name, callback)</code> — clickable action</li>
+          <li><code>text(value?)</code> — read-only text</li>
+          <li><code>image(src)</code> — image preview (URL or <code>HTMLImageElement</code>)</li>
+          <li><code>canvas(canvas)</code> — live <code>HTMLCanvasElement</code> preview</li>
+        </ul>
+
+        <h3>Folders</h3>
+        <ul class="api">
+          <li><code>folder(name, boundData?)</code> — nested group; optional live data for copy/export</li>
+          <li><code>bind(data)</code> — bind a live data object to a folder (Folder only)</li>
+          <li><code>getDataObject()</code> — deep copy of bound data or collected values (Folder only)</li>
+          <li><code>copyData()</code> — copy folder data to the clipboard as a JS object literal (Folder only)</li>
+        </ul>
+
+        <h3>Visibility &amp; layout</h3>
+        <ul class="api">
+          <li><code>show()</code> / <code>hide()</code> — fade the panel in or out</li>
+          <li><code>toggle()</code> — expand or collapse with animation</li>
+          <li><code>expand()</code> / <code>collapse()</code> — open or close with animation</li>
+          <li><code>open()</code> / <code>close()</code> — open or close instantly</li>
+          <li><code>expandAll()</code> / <code>collapseAll()</code> — recursively open or close all folders</li>
+          <li><code>constrainToViewport(immediate?)</code> — keep the panel inside the viewport (DHGui only)</li>
+          <li><code>toggleTheme()</code> — switch dark / light theme (DHGui only)</li>
+        </ul>
+
+        <h3>Data &amp; lifecycle</h3>
+        <ul class="api">
+          <li><code>import(obj, options?)</code> — build UI from an object; optional <code>name</code> / <code>filter</code>. Detects colors as hex strings, packed ints (<code>0xRRGGBB</code> / keys with “color”), and <code>{ r, g, b[, a] }</code></li>
+          <li><code>connect(obj, level?)</code> — bind a live object with max nesting depth (DHGui only, default <code>4</code>); same color detection as <code>import()</code></li>
+          <li><code>exportJSON()</code> — export controller values and folder structure</li>
+          <li><code>loadJSON(data)</code> — apply exported values to the existing structure</li>
+          <li><code>saveLocal(storageKey?)</code> — persist state to <code>localStorage</code> (DHGui only)</li>
+          <li><code>loadLocal(storageKey?)</code> — restore state from <code>localStorage</code> (DHGui only)</li>
+          <li><code>reset()</code> — restore all controllers to their initial values</li>
+          <li><code>clear()</code> — remove all controllers and folders</li>
+          <li><code>destroy()</code> — tear down the panel and remove it from the DOM</li>
+        </ul>
+
+        <h3>Controller instance</h3>
+        <ul class="api">
+          <li><code>value(v?)</code> — get or set the current value</li>
+          <li><code>name(n?)</code> — get or set the label</li>
+          <li><code>title(t?)</code> — get or set the tooltip</li>
+          <li><code>min(v?)</code> / <code>max(v?)</code> — get or set numeric bounds</li>
+          <li><code>onChange(handler)</code> — listen for value changes</li>
+          <li><code>show()</code> / <code>hide()</code> / <code>reset()</code> / <code>destroy()</code></li>
+          <li><code>updateDisplay()</code> — refresh the UI from the current value</li>
+        </ul>
+
+        <p class="demo-note">
+          The panel on this page is fully interactive — drag it, resize, tweak settings,
+          and explore folders in real time.
+        </p>
+
+        <a class="download" href="./assets/DHGui.js" download="DHGui.js">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          Download source
+        </a>
+
+        <p class="meta">
+          <a href="https://michaelchistyakov.com" target="_blank" rel="noopener">Michael Chistyakov</a>
+          — front-end &amp; interactions developer<br />
+          © 2026
+        </p>
+      </aside>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
