@@ -254,7 +254,7 @@ media.canvas(myCanvasElement);</code></pre>
         var src = new URL(entry, location.href).href.split('?')[0];
         script.src = isViteDev ? src : src + '?v=' + Date.now();
         document.body.appendChild(script);
-        document.getElementById('app-entry-loader')?.remove();
+        document.getElementById('app-entry-loader').remove();
       })();
     </script>
   </body>

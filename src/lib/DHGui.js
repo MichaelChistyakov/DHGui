@@ -2853,7 +2853,7 @@ class DHGui {
         this._searchZIndex = options.searchZIndex !== undefined ? options.searchZIndex : 2147483000;
         this._search = null;
         this._hidden = false;
-        this._closed = false;
+        this._closed = true; // Panel starts collapsed
         this._theme = 'dark'; // 'dark' or 'light'
         this.root = this; // Reference to root DHGui instance
         this.controllers = [];
@@ -3024,6 +3024,7 @@ class DHGui {
 
         if (this._closed) {
             this.$el.classList.add('_closed');
+            this.$children.style.display = 'none';
         } else {
             this.$el.classList.remove('_closed');
         }
@@ -3315,7 +3316,7 @@ class DHGui {
                 flex: 1;
                 min-width: 0;
                 text-align: center;
-                padding-left: 24px;
+                padding-left: 28px;
                 padding-right: 28px;
             }
 
@@ -3335,7 +3336,7 @@ class DHGui {
                 color: rgba(255, 255, 255, 0.45);
                 cursor: pointer;
                 border-radius: 4px;
-                transition: color 0.2s ease, background-color 0.2s ease;
+                transition: color 0.2s ease;
                 -webkit-tap-highlight-color: transparent;
             }
 
@@ -3346,12 +3347,10 @@ class DHGui {
 
             .title-icon:hover {
                 color: rgba(255, 255, 255, 0.85);
-                background-color: rgba(255, 255, 255, 0.08);
             }
 
             .title-icon:active {
                 color: #fff;
-                background-color: rgba(255, 255, 255, 0.14);
             }
 
             .theme-toggle {
@@ -3369,9 +3368,10 @@ class DHGui {
             .triangle {
                 position: absolute;
                 top: 50%;
-                left: 12px;
-                width: 10px;
-                height: 10px;
+                left: 8px;
+                width: 22px;
+                height: 22px;
+                cursor: pointer;
                 transition: transform 0.15s ease-out;
                 /* will-change: transform; */
                 transform: translateY(-50%);
@@ -3429,11 +3429,9 @@ class DHGui {
             @keyframes dhgui-controller-highlight {
                 0%, 100% {
                     background-color: transparent;
-                    box-shadow: inset 0 0 0 0 transparent;
                 }
                 50% {
                     background-color: var(--accent-color-20);
-                    box-shadow: inset 0 0 0 1px var(--accent-color-50);
                 }
             }
 
@@ -4128,12 +4126,10 @@ class DHGui {
 
             :host(._theme-light) .title-icon:hover {
                 color: rgba(0, 0, 0, 0.75);
-                background-color: rgba(0, 0, 0, 0.06);
             }
 
             :host(._theme-light) .title-icon:active {
                 color: rgba(0, 0, 0, 0.9);
-                background-color: rgba(0, 0, 0, 0.1);
             }
 
             /* Compact layout for phones / narrow viewports */
@@ -4161,7 +4157,7 @@ class DHGui {
                 }
 
                 .title-text {
-                    padding-left: 18px;
+                    padding-left: 24px;
                     padding-right: 24px;
                 }
 
@@ -4170,9 +4166,9 @@ class DHGui {
                 }
 
                 .triangle {
-                    left: 8px;
-                    width: 8px;
-                    height: 8px;
+                    left: 6px;
+                    width: 20px;
+                    height: 20px;
                 }
 
                 .triangle:before {
@@ -5067,6 +5063,7 @@ class DHGui {
         if (this._closed) {
             this._closed = false;
             this.$el.classList.remove('_closed');
+            this.$children.style.display = '';
             this.constrainToViewport();
         }
         return this;
@@ -5080,6 +5077,7 @@ class DHGui {
         if (!this._closed) {
             this._closed = true;
             this.$el.classList.add('_closed');
+            this.$children.style.display = 'none';
         }
         return this;
     }
