@@ -2705,6 +2705,7 @@ class ImageController extends Controller {
         if (src !== undefined) {
             this._value = src;
             this._setImageSrc(src);
+            this._callOnChange();
             return this;
         }
         return this._value;
@@ -2743,6 +2744,7 @@ class CanvasController extends Controller {
         if (canvas !== undefined) {
             this._value = canvas;
             this._mount(canvas);
+            this._callOnChange();
             return this;
         }
         return this._value;
@@ -2846,12 +2848,12 @@ class Pose2DController extends Controller {
     updateDisplay() {
         const canvas = this.$canvas;
         const ctx = this._ctx;
-        if (!canvas || !ctx) return;
+        if (!canvas || !ctx || !canvas.clientWidth) return;
 
         const dpr = Utils.canvasDpr();
         const cssW = Math.min(
             Utils.POSE_CANVAS_MAX,
-            Math.max(1, Math.round(canvas.clientWidth || 88)),
+            Math.max(1, Math.round(canvas.clientWidth)),
         );
         const cssH = Math.min(
             Utils.POSE_CANVAS_MAX,
@@ -3118,12 +3120,12 @@ class Pose3DController extends Controller {
     updateDisplay() {
         const canvas = this.$canvas;
         const ctx = this._ctx;
-        if (!canvas || !ctx) return;
+        if (!canvas || !ctx || !canvas.clientWidth) return;
 
         const dpr = Utils.canvasDpr();
         const cssW = Math.min(
             Utils.POSE_CANVAS_MAX,
-            Math.max(1, Math.round(canvas.clientWidth || 88)),
+            Math.max(1, Math.round(canvas.clientWidth)),
         );
         const cssH = Math.min(
             Utils.POSE_CANVAS_MAX,
@@ -3340,12 +3342,12 @@ class AngleController extends Controller {
     updateDisplay() {
         const canvas = this.$canvas;
         const ctx = this._ctx;
-        if (!canvas || !ctx) return;
+        if (!canvas || !ctx || !canvas.clientWidth) return;
 
         const dpr = Utils.canvasDpr();
         const cssW = Math.min(
             Utils.POSE_CANVAS_MAX,
-            Math.max(1, Math.round(canvas.clientWidth || 88)),
+            Math.max(1, Math.round(canvas.clientWidth)),
         );
         const cssH = Math.min(
             Utils.POSE_CANVAS_MAX,
@@ -3539,10 +3541,10 @@ class JoystickController extends Controller {
     updateDisplay() {
         const canvas = this.$canvas;
         const ctx = this._ctx;
-        if (!canvas || !ctx) return;
+        if (!canvas || !ctx || !canvas.clientWidth) return;
 
         const dpr = Utils.canvasDpr();
-        const cssW = Math.min(Utils.POSE_CANVAS_MAX, Math.max(1, Math.round(canvas.clientWidth || 88)));
+        const cssW = Math.min(Utils.POSE_CANVAS_MAX, Math.max(1, Math.round(canvas.clientWidth)));
         const cssH = Math.min(Utils.POSE_CANVAS_MAX, Math.max(1, Math.round(canvas.clientHeight || cssW)));
         if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
             canvas.width = cssW * dpr;
@@ -3833,10 +3835,10 @@ class BezierController extends Controller {
     updateDisplay() {
         const canvas = this.$canvas;
         const ctx = this._ctx;
-        if (!canvas || !ctx) return;
+        if (!canvas || !ctx || !canvas.clientWidth) return;
 
         const dpr = Utils.canvasDpr();
-        const cssW = Math.min(Utils.POSE_CANVAS_MAX, Math.max(1, Math.round(canvas.clientWidth || 88)));
+        const cssW = Math.min(Utils.POSE_CANVAS_MAX, Math.max(1, Math.round(canvas.clientWidth)));
         const cssH = Math.min(Utils.POSE_CANVAS_MAX, Math.max(1, Math.round(canvas.clientHeight || cssW)));
         if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
             canvas.width = cssW * dpr;
@@ -4321,10 +4323,10 @@ class GradientController extends Controller {
     updateDisplay() {
         const canvas = this.$canvas;
         const ctx = this._ctx;
-        if (!canvas || !ctx) return;
+        if (!canvas || !ctx || !canvas.clientWidth) return;
 
         const dpr = Utils.canvasDpr();
-        const cssW = Math.max(1, Math.round(canvas.clientWidth || 160));
+        const cssW = Math.max(1, Math.round(canvas.clientWidth));
         const cssH = Math.max(72, Math.round(canvas.clientHeight || 76));
         if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
             canvas.width = cssW * dpr;
@@ -4822,6 +4824,21 @@ class Folder {
     }
 
     /**
+     * After children become visible: remeasure viewport + canvas-backed controllers.
+     * Canvas pads init while display:none fall back to a tiny buffer and look stretched
+     * until redrawn at the real layout size.
+     */
+    _onChildrenShown() {
+        if (!this.root) return;
+        if (typeof this.root.constrainToViewport === 'function') {
+            this.root.constrainToViewport();
+        }
+        if (typeof this.root._refreshCanvasControllers === 'function') {
+            this.root._refreshCanvasControllers(this);
+        }
+    }
+
+    /**
      * Toggles folder expand/collapse
      */
     toggle() {
@@ -4831,11 +4848,8 @@ class Folder {
             Effects.slideUp(this.$children);
         } else {
             this.$el.classList.remove('_closed');
-            Effects.slideDown(this.$children, () => {
-                if (this.root && this.root.constrainToViewport) {
-                    this.root.constrainToViewport();
-                }
-            });
+            Effects.slideDown(this.$children, () => this._onChildrenShown());
+            requestAnimationFrame(() => this._onChildrenShown());
         }
     }
 
@@ -4847,11 +4861,8 @@ class Folder {
         if (this._closed) {
             this._closed = false;
             this.$el.classList.remove('_closed');
-            Effects.slideDown(this.$children, () => {
-                if (this.root && this.root.constrainToViewport) {
-                    this.root.constrainToViewport();
-                }
-            });
+            Effects.slideDown(this.$children, () => this._onChildrenShown());
+            requestAnimationFrame(() => this._onChildrenShown());
         }
         return this;
     }
@@ -4878,9 +4889,7 @@ class Folder {
             this._closed = false;
             this.$el.classList.remove('_closed');
             this.$children.style.display = '';
-            if (this.root && this.root.constrainToViewport) {
-                this.root.constrainToViewport();
-            }
+            requestAnimationFrame(() => this._onChildrenShown());
         }
         return this;
     }
@@ -4904,11 +4913,8 @@ class Folder {
     expandAll() {
         this._closed = false;
         this.$el.classList.remove('_closed');
-        Effects.slideDown(this.$children, () => {
-            if (this.root && this.root.constrainToViewport) {
-                this.root.constrainToViewport();
-            }
-        });
+        Effects.slideDown(this.$children, () => this._onChildrenShown());
+        requestAnimationFrame(() => this._onChildrenShown());
         this.folders.forEach(folder => folder.expandAll());
     }
 
@@ -6965,9 +6971,10 @@ class DHGui {
     }
 
     /**
-     * Re-render canvas-backed controllers (pose / angle) after layout or theme changes.
+     * Re-render canvas-backed controllers (pose / angle / …) after layout or theme changes.
+     * @param {Folder|DHGui} [from=this] - Subtree root to walk (defaults to whole panel)
      */
-    _refreshCanvasControllers() {
+    _refreshCanvasControllers(from = this) {
         const walk = (node) => {
             if (!node) return;
             if (Array.isArray(node.controllers)) {
@@ -6985,7 +6992,7 @@ class DHGui {
                 for (const f of node.folders) walk(f);
             }
         };
-        walk(this);
+        walk(from);
     }
 
     /**
@@ -7743,7 +7750,9 @@ class DHGui {
             this.$el.classList.remove('_closed');
             Effects.slideDown(this.$children, () => {
                 this.constrainToViewport();
+                this._refreshCanvasControllers();
             });
+            requestAnimationFrame(() => this._refreshCanvasControllers());
         }
         return this;
     }
@@ -7771,6 +7780,7 @@ class DHGui {
             this.$el.classList.remove('_closed');
             this.$children.style.display = '';
             this.constrainToViewport();
+            requestAnimationFrame(() => this._refreshCanvasControllers());
         }
         return this;
     }
@@ -7797,7 +7807,9 @@ class DHGui {
         this.$el.classList.remove('_closed');
         Effects.slideDown(this.$children, () => {
             this.constrainToViewport();
+            this._refreshCanvasControllers();
         });
+        requestAnimationFrame(() => this._refreshCanvasControllers());
         this.folders.forEach(folder => folder.expandAll());
 
         return this;
@@ -7826,6 +7838,7 @@ class DHGui {
         // Add _visible class to trigger fade-in animation
         requestAnimationFrame(() => {
             this.$el.classList.add('_visible');
+            this._refreshCanvasControllers();
         });
         return this;
     }
