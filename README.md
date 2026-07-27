@@ -1,6 +1,6 @@
 # DHGui
 
-**v1.10** — a modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
+**v1.11** — a modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
 
 Drop in a single file, bind your settings object, and iterate in real time.
 
@@ -8,7 +8,7 @@ Drop in a single file, bind your settings object, and iterate in real time.
 
 ## Features
 
-- Controllers: `int`, `float`, `color`, `checkbox`, `select`, `button`, `text`, `image`, `canvas`
+- Controllers: `int`, `float`, `color`, `checkbox`, `select`, `button`, `text`, `image`, `canvas`, `pose2d`, `pose3d`
 - Nested folders with smooth expand / collapse
 - Spotlight search over controllers and folders (fuzzy match, layout-agnostic typing, path hints)
 - Auto-generate UI from objects via `import()` and `connect()`
@@ -16,7 +16,7 @@ Drop in a single file, bind your settings object, and iterate in real time.
 - Persist state with `exportJSON()`, `saveLocal()`, `loadLocal()`
 - Draggable panel, resizable width, shake gesture to toggle folders
 - Dark & light themes (`theme: 'toggle' | 'dark' | 'light'`), style isolation via Shadow DOM
-- Viewport-fixed layout with a compact mode on narrow screens
+- Viewport-fixed layout with compact density on narrow screens or when the panel is resized below ~240px
 - Touch-friendly
 
 ## Install
@@ -43,6 +43,8 @@ gui.show();
 ```js
 const speed = gui.int('Speed', 5, 0, 10);
 const color = gui.color('Background', '#2563eb');
+const aim = gui.pose2d('Aim', { x: 0.5, y: 0.5 });
+const orient = gui.pose3d('Orientation'); // { x, y, z, w } quaternion
 
 speed.onChange((value) => {
   console.log('Speed:', value);
@@ -126,6 +128,8 @@ gui.toggleTheme(); // still available programmatically
 | `text(value?)` | Read-only text |
 | `image(src)` | Image preview |
 | `canvas(canvas)` | Live canvas preview |
+| `pose2d(name, value?)` | 2D pad on a 10×10 grid; value `{ x, y }` in `0..1` |
+| `pose3d(name, value?)` | Draggable orientation cube; value unit quaternion `{ x, y, z, w }` |
 
 ### Folders
 

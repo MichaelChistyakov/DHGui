@@ -75,7 +75,7 @@
   <body>
     <div class="layout">
       <aside class="info">
-        <span class="badge">v1.10</span>
+        <span class="badge">v1.11</span>
         <h1>DHGui</h1>
         <p class="lead">
           A modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
@@ -84,14 +84,14 @@
 
         <h2>Features</h2>
         <ul class="features">
-          <li>Controllers: int, float, color, checkbox, select, button, text, image, canvas</li>
+          <li>Controllers: int, float, color, checkbox, select, button, text, image, canvas, pose2d, pose3d</li>
           <li>Nested folders with smooth expand/collapse animations</li>
           <li>Spotlight search over controllers and folders — fuzzy match, layout-agnostic typing, path hints</li>
           <li>Auto-generate UI from objects via <code>import()</code> and <code>connect()</code></li>
           <li>Export / persist state with <code>exportJSON()</code>, <code>saveLocal()</code>, <code>loadLocal()</code></li>
           <li>Draggable panel, resizable width, shake gesture to toggle folders</li>
           <li>Dark &amp; light themes (<code>theme: 'toggle' | 'dark' | 'light'</code>), style isolation via Shadow DOM</li>
-          <li>Viewport-fixed layout with a compact mode on narrow screens</li>
+          <li>Viewport-fixed layout with compact density on narrow screens or when the panel is resized below ~240px</li>
         </ul>
 
         <h2>Quick start</h2>
@@ -135,6 +135,8 @@ gui.toggleTheme(); // still works from code</code></pre>
         <p class="code-caption">Add controls one by one and react to changes.</p>
         <pre class="code-block"><code class="language-javascript">const speed = gui.int('Speed', 5, 0, 10);
 const color = gui.color('Background', '#2563eb');
+const aim = gui.pose2d('Aim', { x: 0.5, y: 0.5 });
+const orient = gui.pose3d('Orientation'); // quaternion { x, y, z, w }
 
 speed.onChange((value) => {
   console.log('Speed:', value);
@@ -187,6 +189,8 @@ media.canvas(myCanvasElement);</code></pre>
           <li><code>text(value?)</code> — read-only text</li>
           <li><code>image(src)</code> — image preview (URL or <code>HTMLImageElement</code>)</li>
           <li><code>canvas(canvas)</code> — live <code>HTMLCanvasElement</code> preview</li>
+          <li><code>pose2d(name, value?)</code> — 2D pad (10×10 grid + draggable point); value <code>{ x, y }</code> in <code>0..1</code></li>
+          <li><code>pose3d(name, value?)</code> — orientation cube you can drag; value unit quaternion <code>{ x, y, z, w }</code></li>
         </ul>
 
         <h3>Folders</h3>

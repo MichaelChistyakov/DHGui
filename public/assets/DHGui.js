@@ -1,4 +1,4 @@
-// V 1.10
+// V 1.11
 
 /*
 © 2026 Michael Chistyakov https://michaelchistyakov.com
@@ -17,6 +17,8 @@ Usage:
     gui.button('Reset', () => { console.log('Reset'); });
     gui.select('Mode', ['Option1', 'Option2']);
     gui.checkbox('Enabled', true);
+    gui.pose2d('Aim', { x: 0.5, y: 0.5 });
+    gui.pose3d('Orientation', { x: 0, y: 0, z: 0, w: 1 });
 
     // Folders
     const folder = gui.folder('Advanced');
@@ -273,6 +275,11 @@ class Utils {
     static MIN_WIDTH = 148;
     /** Viewport width at/below which the panel uses compact (mobile) metrics. */
     static COMPACT_MAX_WIDTH = 640;
+    /**
+     * Panel width at/below which compact density is enabled even on a wide viewport.
+     * Kept below the default panel width (280) so desktop stays non-compact by default.
+     */
+    static COMPACT_PANEL_WIDTH = 240;
 
     /**
      * Client coordinates from mouse or touch event (including touchend via changedTouches).
@@ -433,6 +440,252 @@ class Utils {
                 Object.assign(target[key], next);
             } else {
                 target[key] = next;
+            }
+        });
+        return true;
+    }
+
+    /**
+     * Plain { x, y } pose in unit square (0..1).
+     * @param {*} value
+     * @returns {boolean}
+     */
+    static isPose2dValue(value) {
+        return !!value &&
+            typeof value === 'object' &&
+            !Array.isArray(value) &&
+            value.constructor === Object &&
+            Object.keys(value).length === 2 &&
+            typeof value.x === 'number' &&
+            typeof value.y === 'number';
+    }
+
+    /**
+     * @param {*} value
+     * @returns {{ x: number, y: number }}
+     */
+    static normalizePose2d(value) {
+        const x = value && typeof value.x === 'number' ? value.x : 0.5;
+        const y = value && typeof value.y === 'number' ? value.y : 0.5;
+        return {
+            x: Math.min(1, Math.max(0, x)),
+            y: Math.min(1, Math.max(0, y)),
+        };
+    }
+
+    /**
+     * Create a pose2d controller and write back into the bound object.
+     * @param {Folder|DHGui} parentFolder
+     * @param {Object} target
+     * @param {string} key
+     * @param {*} value
+     * @returns {boolean}
+     */
+    static tryCreatePose2dController(parentFolder, target, key, value) {
+        if (!Utils.isPose2dValue(value)) return false;
+
+        const controller = parentFolder.pose2d(key, value);
+        controller.propertyKey(key);
+        controller.onChange((next) => {
+            if (target[key] && typeof target[key] === 'object') {
+                target[key].x = next.x;
+                target[key].y = next.y;
+            } else {
+                target[key] = { x: next.x, y: next.y };
+            }
+        });
+        return true;
+    }
+
+    /**
+     * Plain unit quaternion { x, y, z, w }.
+     * @param {*} value
+     * @returns {boolean}
+     */
+    static isPose3dValue(value) {
+        return !!value &&
+            typeof value === 'object' &&
+            !Array.isArray(value) &&
+            value.constructor === Object &&
+            Object.keys(value).length === 4 &&
+            typeof value.x === 'number' &&
+            typeof value.y === 'number' &&
+            typeof value.z === 'number' &&
+            typeof value.w === 'number';
+    }
+
+    /**
+     * @param {*} value
+     * @returns {{ x: number, y: number, z: number, w: number }}
+     */
+    static normalizePose3d(value) {
+        let x = value && typeof value.x === 'number' ? value.x : 0;
+        let y = value && typeof value.y === 'number' ? value.y : 0;
+        let z = value && typeof value.z === 'number' ? value.z : 0;
+        let w = value && typeof value.w === 'number' ? value.w : 1;
+        const len = Math.hypot(x, y, z, w) || 1;
+        return { x: x / len, y: y / len, z: z / len, w: w / len };
+    }
+
+    /**
+     * @param {{ x: number, y: number, z: number, w: number }} a
+     * @param {{ x: number, y: number, z: number, w: number }} b
+     * @returns {{ x: number, y: number, z: number, w: number }}
+     */
+    static quatMultiply(a, b) {
+        return {
+            x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+            y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+            z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+            w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+        };
+    }
+
+    /**
+     * @param {number} axisX
+     * @param {number} axisY
+     * @param {number} axisZ
+     * @param {number} angle
+     * @returns {{ x: number, y: number, z: number, w: number }}
+     */
+    static quatFromAxisAngle(axisX, axisY, axisZ, angle) {
+        const half = angle * 0.5;
+        const s = Math.sin(half);
+        const c = Math.cos(half);
+        const len = Math.hypot(axisX, axisY, axisZ) || 1;
+        return {
+            x: (axisX / len) * s,
+            y: (axisY / len) * s,
+            z: (axisZ / len) * s,
+            w: c,
+        };
+    }
+
+    /**
+     * Quaternion that rotates unit vector `from` onto unit vector `to`.
+     * @param {{ x: number, y: number, z: number }} from
+     * @param {{ x: number, y: number, z: number }} to
+     * @returns {{ x: number, y: number, z: number, w: number }}
+     */
+    static quatFromUnitVectors(from, to) {
+        let fx = from.x, fy = from.y, fz = from.z;
+        let tx = to.x, ty = to.y, tz = to.z;
+        const fl = Math.hypot(fx, fy, fz) || 1;
+        const tl = Math.hypot(tx, ty, tz) || 1;
+        fx /= fl; fy /= fl; fz /= fl;
+        tx /= tl; ty /= tl; tz /= tl;
+        const dot = fx * tx + fy * ty + fz * tz;
+        if (dot > 0.999999) {
+            return { x: 0, y: 0, z: 0, w: 1 };
+        }
+        if (dot < -0.999999) {
+            let ax = 0, ay = 1, az = 0;
+            if (Math.abs(fx) < 0.1) {
+                ax = 1; ay = 0; az = 0;
+            }
+            // orthogonal axis = cross(from, arbitrary)
+            let cx = fy * az - fz * ay;
+            let cy = fz * ax - fx * az;
+            let cz = fx * ay - fy * ax;
+            if (Math.hypot(cx, cy, cz) < 1e-6) {
+                cx = 0; cy = 0; cz = 1;
+            }
+            return Utils.quatFromAxisAngle(cx, cy, cz, Math.PI);
+        }
+        // cross(from, to)
+        const cx = fy * tz - fz * ty;
+        const cy = fz * tx - fx * tz;
+        const cz = fx * ty - fy * tx;
+        return Utils.normalizePose3d({ x: cx, y: cy, z: cz, w: 1 + dot });
+    }
+
+    /**
+     * Spherical linear interpolation between unit quaternions.
+     * @param {{ x: number, y: number, z: number, w: number }} a
+     * @param {{ x: number, y: number, z: number, w: number }} b
+     * @param {number} t
+     * @returns {{ x: number, y: number, z: number, w: number }}
+     */
+    static quatSlerp(a, b, t) {
+        let ax = a.x, ay = a.y, az = a.z, aw = a.w;
+        let bx = b.x, by = b.y, bz = b.z, bw = b.w;
+        let dot = ax * bx + ay * by + az * bz + aw * bw;
+        if (dot < 0) {
+            bx = -bx; by = -by; bz = -bz; bw = -bw;
+            dot = -dot;
+        }
+        if (dot > 0.9995) {
+            return Utils.normalizePose3d({
+                x: ax + (bx - ax) * t,
+                y: ay + (by - ay) * t,
+                z: az + (bz - az) * t,
+                w: aw + (bw - aw) * t,
+            });
+        }
+        const theta0 = Math.acos(Math.min(1, Math.max(-1, dot)));
+        const theta = theta0 * t;
+        const s0 = Math.sin(theta0 - theta) / Math.sin(theta0);
+        const s1 = Math.sin(theta) / Math.sin(theta0);
+        return {
+            x: ax * s0 + bx * s1,
+            y: ay * s0 + by * s1,
+            z: az * s0 + bz * s1,
+            w: aw * s0 + bw * s1,
+        };
+    }
+
+    /** Max CSS size (px) for pose2d / pose3d canvases. */
+    static POSE_CANVAS_MAX = 200;
+
+    /**
+     * Backing-store scale for crisp canvas on retina (at least 2×).
+     * @returns {number}
+     */
+    static canvasDpr() {
+        const dpr = window.devicePixelRatio || 1;
+        return Math.max(2, dpr);
+    }
+
+    /**
+     * Point-in-convex-quad test (screen space).
+     * @param {number} x
+     * @param {number} y
+     * @param {{ x: number, y: number }[]} poly
+     * @returns {boolean}
+     */
+    static pointInPoly(x, y, poly) {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+            const xi = poly[i].x, yi = poly[i].y;
+            const xj = poly[j].x, yj = poly[j].y;
+            const intersect = ((yi > y) !== (yj > y)) &&
+                (x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-12) + xi);
+            if (intersect) inside = !inside;
+        }
+        return inside;
+    }
+
+    /**
+     * Create a pose3d controller and write back into the bound object.
+     * @param {Folder|DHGui} parentFolder
+     * @param {Object} target
+     * @param {string} key
+     * @param {*} value
+     * @returns {boolean}
+     */
+    static tryCreatePose3dController(parentFolder, target, key, value) {
+        if (!Utils.isPose3dValue(value)) return false;
+
+        const controller = parentFolder.pose3d(key, value);
+        controller.propertyKey(key);
+        controller.onChange((next) => {
+            if (target[key] && typeof target[key] === 'object') {
+                target[key].x = next.x;
+                target[key].y = next.y;
+                target[key].z = next.z;
+                target[key].w = next.w;
+            } else {
+                target[key] = { x: next.x, y: next.y, z: next.z, w: next.w };
             }
         });
         return true;
@@ -2269,6 +2522,428 @@ class CanvasController extends Controller {
     }
 }
 
+// --- Pose2DController ---
+/**
+ * 2D unit-square pose pad (0..1 on both axes) with a draggable point on a 10×10 grid.
+ */
+class Pose2DController extends Controller {
+    constructor(parent, name, value = { x: 0.5, y: 0.5 }) {
+        const normalized = Utils.normalizePose2d(value);
+        super(parent, name, normalized, 'pose2d');
+        this._initialValue = { x: normalized.x, y: normalized.y };
+        this._value = { x: normalized.x, y: normalized.y };
+        this._dragging = false;
+
+        this.$canvas = document.createElement('canvas');
+        this.$canvas.classList.add('pose2d-pad');
+        this.$canvas.setAttribute('aria-label', name || 'Pose 2D');
+        this.$widget.appendChild(this.$canvas);
+        this._ctx = this.$canvas.getContext('2d');
+
+        this._onPointerMove = (e) => {
+            if (!this._dragging) return;
+            e.preventDefault();
+            this._setFromPointer(e);
+        };
+        this._onPointerUp = () => {
+            if (!this._dragging) return;
+            this._dragging = false;
+            document.removeEventListener('mousemove', this._onPointerMove);
+            document.removeEventListener('touchmove', this._onPointerMove);
+            document.removeEventListener('mouseup', this._onPointerUp);
+            document.removeEventListener('touchend', this._onPointerUp);
+            document.removeEventListener('touchcancel', this._onPointerUp);
+        };
+
+        const start = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this._dragging = true;
+            this._setFromPointer(e);
+            document.addEventListener('mousemove', this._onPointerMove);
+            document.addEventListener('touchmove', this._onPointerMove, { passive: false });
+            document.addEventListener('mouseup', this._onPointerUp);
+            document.addEventListener('touchend', this._onPointerUp);
+            document.addEventListener('touchcancel', this._onPointerUp);
+        };
+
+        this.$canvas.addEventListener('mousedown', start);
+        this.$canvas.addEventListener('touchstart', start, { passive: false });
+
+        requestAnimationFrame(() => this.updateDisplay());
+    }
+
+    _isLightTheme() {
+        const root = this.parent && this.parent.root;
+        return !!(root && root._theme === 'light');
+    }
+
+    _setFromPointer(e) {
+        const rect = this.$canvas.getBoundingClientRect();
+        const { x: clientX, y: clientY } = Utils.getPointerClient(e);
+        const innerW = Math.max(1, rect.width);
+        const innerH = Math.max(1, rect.height);
+        let nx = (clientX - rect.left) / innerW;
+        let ny = (clientY - rect.top) / innerH;
+        nx = Math.min(1, Math.max(0, nx));
+        ny = Math.min(1, Math.max(0, ny));
+        // Screen Y grows down; pose Y grows up.
+        this._value = { x: nx, y: 1 - ny };
+        this._callOnChange();
+        this.updateDisplay();
+    }
+
+    value(next) {
+        if (next !== undefined) {
+            const normalized = Utils.normalizePose2d(next);
+            this._value = { x: normalized.x, y: normalized.y };
+            this._callOnChange();
+            this.updateDisplay();
+            return this;
+        }
+        return { x: this._value.x, y: this._value.y };
+    }
+
+    updateDisplay() {
+        const canvas = this.$canvas;
+        const ctx = this._ctx;
+        if (!canvas || !ctx) return;
+
+        const dpr = Utils.canvasDpr();
+        const cssW = Math.min(
+            Utils.POSE_CANVAS_MAX,
+            Math.max(1, Math.round(canvas.clientWidth || 88)),
+        );
+        const cssH = Math.min(
+            Utils.POSE_CANVAS_MAX,
+            Math.max(1, Math.round(canvas.clientHeight || cssW)),
+        );
+        if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
+            canvas.width = cssW * dpr;
+            canvas.height = cssH * dpr;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const light = this._isLightTheme();
+        const pad = 0;
+        const sizeW = cssW;
+        const sizeH = cssH;
+
+        ctx.clearRect(0, 0, cssW, cssH);
+
+        ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.1)' : 'rgba(255, 255, 255, 0.1)';
+        ctx.lineWidth = 1;
+        for (let i = 1; i < 10; i++) {
+            const tx = (sizeW * i) / 10;
+            const ty = (sizeH * i) / 10;
+            ctx.beginPath();
+            ctx.moveTo(tx, 0);
+            ctx.lineTo(tx, sizeH);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(0, ty);
+            ctx.lineTo(sizeW, ty);
+            ctx.stroke();
+        }
+
+        ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.18)' : 'rgba(255, 255, 255, 0.18)';
+        const midX = sizeW * 0.5;
+        const midY = sizeH * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(midX, 0);
+        ctx.lineTo(midX, sizeH);
+        ctx.moveTo(0, midY);
+        ctx.lineTo(sizeW, midY);
+        ctx.stroke();
+
+        const px = this._value.x * sizeW;
+        const py = (1 - this._value.y) * sizeH;
+        const root = this.parent && this.parent.root;
+        const host = root && root.$el;
+        let accent = '#6ee7b7';
+        if (host) {
+            const computed = getComputedStyle(host).getPropertyValue('--accent-color').trim();
+            if (computed) accent = computed;
+        }
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.arc(px, py, Math.max(4, Math.min(sizeW, sizeH) * 0.045), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.35)' : 'rgba(255, 255, 255, 0.55)';
+        ctx.stroke();
+    }
+
+    reset() {
+        this.value({ x: this._initialValue.x, y: this._initialValue.y });
+        return this;
+    }
+}
+
+// --- Pose3DController ---
+/**
+ * 3D orientation controller: draggable RGB cube (Blender-style).
+ * Click a face to snap that face toward the camera. Value is unit quaternion { x, y, z, w }.
+ */
+class Pose3DController extends Controller {
+    constructor(parent, name, value = { x: 0, y: 0, z: 0, w: 1 }) {
+        const normalized = Utils.normalizePose3d(value);
+        super(parent, name, normalized, 'pose3d');
+        this._initialValue = { ...normalized };
+        this._value = { ...normalized };
+        this._dragging = false;
+        this._dragMoved = false;
+        this._lastX = 0;
+        this._lastY = 0;
+        this._startX = 0;
+        this._startY = 0;
+        this._faceHits = [];
+        this._snapTween = { value: 0 };
+
+        this.$canvas = document.createElement('canvas');
+        this.$canvas.classList.add('pose3d-view');
+        this.$canvas.setAttribute('aria-label', name || 'Pose 3D');
+        this.$widget.appendChild(this.$canvas);
+        this._ctx = this.$canvas.getContext('2d');
+
+        this._onPointerMove = (e) => {
+            if (!this._dragging) return;
+            e.preventDefault();
+            const { x, y } = Utils.getPointerClient(e);
+            const dx = x - this._lastX;
+            const dy = y - this._lastY;
+            this._lastX = x;
+            this._lastY = y;
+            if (Math.abs(x - this._startX) + Math.abs(y - this._startY) > 4) {
+                this._dragMoved = true;
+            }
+            if (this._dragMoved) {
+                this._applyDrag(dx, dy);
+            }
+        };
+        this._onPointerUp = (e) => {
+            if (!this._dragging) return;
+            this._dragging = false;
+            document.removeEventListener('mousemove', this._onPointerMove);
+            document.removeEventListener('touchmove', this._onPointerMove);
+            document.removeEventListener('mouseup', this._onPointerUp);
+            document.removeEventListener('touchend', this._onPointerUp);
+            document.removeEventListener('touchcancel', this._onPointerUp);
+
+            if (!this._dragMoved) {
+                const { x, y } = Utils.getPointerClient(e);
+                this._snapFaceAt(x, y);
+            }
+        };
+
+        const start = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            SimpleTweener.remove(this._snapTween);
+            const { x, y } = Utils.getPointerClient(e);
+            this._dragging = true;
+            this._dragMoved = false;
+            this._lastX = x;
+            this._lastY = y;
+            this._startX = x;
+            this._startY = y;
+            document.addEventListener('mousemove', this._onPointerMove);
+            document.addEventListener('touchmove', this._onPointerMove, { passive: false });
+            document.addEventListener('mouseup', this._onPointerUp);
+            document.addEventListener('touchend', this._onPointerUp);
+            document.addEventListener('touchcancel', this._onPointerUp);
+        };
+
+        this.$canvas.addEventListener('mousedown', start);
+        this.$canvas.addEventListener('touchstart', start, { passive: false });
+
+        requestAnimationFrame(() => this.updateDisplay());
+    }
+
+    _isLightTheme() {
+        const root = this.parent && this.parent.root;
+        return !!(root && root._theme === 'light');
+    }
+
+    _applyDrag(dx, dy) {
+        SimpleTweener.remove(this._snapTween);
+        const sens = 0.012;
+        const qYaw = Utils.quatFromAxisAngle(0, 1, 0, dx * sens);
+        const qPitch = Utils.quatFromAxisAngle(1, 0, 0, dy * sens);
+        let q = Utils.quatMultiply(qYaw, this._value);
+        q = Utils.quatMultiply(q, qPitch);
+        this._value = Utils.normalizePose3d(q);
+        this._callOnChange();
+        this.updateDisplay();
+    }
+
+    _rotateVec(q, v) {
+        const ix = q.w * v.x + q.y * v.z - q.z * v.y;
+        const iy = q.w * v.y + q.z * v.x - q.x * v.z;
+        const iz = q.w * v.z + q.x * v.y - q.y * v.x;
+        const iw = -q.x * v.x - q.y * v.y - q.z * v.z;
+        return {
+            x: ix * q.w + iw * -q.x + iy * -q.z - iz * -q.y,
+            y: iy * q.w + iw * -q.y + iz * -q.x - ix * -q.z,
+            z: iz * q.w + iw * -q.z + ix * -q.y - iy * -q.x,
+        };
+    }
+
+    _snapFaceAt(clientX, clientY) {
+        const rect = this.$canvas.getBoundingClientRect();
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
+        // Prefer frontmost hit (already sorted back→front in _faceHits; search from end).
+        let hit = null;
+        for (let i = this._faceHits.length - 1; i >= 0; i--) {
+            const face = this._faceHits[i];
+            if (Utils.pointInPoly(x, y, face.poly)) {
+                hit = face;
+                break;
+            }
+        }
+        if (!hit) return;
+
+        // Orient so the clicked face normal points toward the camera (+Z).
+        const from = {
+            x: this._value.x,
+            y: this._value.y,
+            z: this._value.z,
+            w: this._value.w,
+        };
+        const to = Utils.quatFromUnitVectors(hit.normal, { x: 0, y: 0, z: 1 });
+
+        this._snapTween.value = 0;
+        SimpleTweener.to(
+            this._snapTween,
+            { value: 1 },
+            280,
+            (t) => {
+                this._value = Utils.quatSlerp(from, to, t);
+                this._callOnChange();
+                this.updateDisplay();
+            },
+            () => {
+                this._value = Utils.normalizePose3d(to);
+                this._callOnChange();
+                this.updateDisplay();
+            },
+            Effects.easeInOutCubic,
+        );
+    }
+
+    value(next) {
+        if (next !== undefined) {
+            SimpleTweener.remove(this._snapTween);
+            this._value = Utils.normalizePose3d(next);
+            this._callOnChange();
+            this.updateDisplay();
+            return this;
+        }
+        return { x: this._value.x, y: this._value.y, z: this._value.z, w: this._value.w };
+    }
+
+    updateDisplay() {
+        const canvas = this.$canvas;
+        const ctx = this._ctx;
+        if (!canvas || !ctx) return;
+
+        const dpr = Utils.canvasDpr();
+        const cssW = Math.min(
+            Utils.POSE_CANVAS_MAX,
+            Math.max(1, Math.round(canvas.clientWidth || 88)),
+        );
+        const cssH = Math.min(
+            Utils.POSE_CANVAS_MAX,
+            Math.max(1, Math.round(canvas.clientHeight || cssW)),
+        );
+        if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
+            canvas.width = cssW * dpr;
+            canvas.height = cssH * dpr;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const light = this._isLightTheme();
+        ctx.clearRect(0, 0, cssW, cssH);
+
+        const q = this._value;
+        const s = 0.55;
+        const vertsLocal = [
+            { x: -s, y: -s, z: -s },
+            { x:  s, y: -s, z: -s },
+            { x:  s, y:  s, z: -s },
+            { x: -s, y:  s, z: -s },
+            { x: -s, y: -s, z:  s },
+            { x:  s, y: -s, z:  s },
+            { x:  s, y:  s, z:  s },
+            { x: -s, y:  s, z:  s },
+        ];
+        const verts = vertsLocal.map((v) => this._rotateVec(q, v));
+
+        const scale = Math.min(cssW, cssH) * 0.386;
+        const project = (v) => {
+            const dist = 3;
+            const f = dist / (dist - v.z);
+            return {
+                x: cssW * 0.5 + v.x * f * scale,
+                y: cssH * 0.5 - v.y * f * scale,
+                z: v.z,
+            };
+        };
+        const pts = verts.map(project);
+
+        // Blender-like axis colors: +X red, +Y green, +Z blue (negatives darker).
+        const faces = [
+            { idx: [1, 2, 6, 5], normal: { x: 1, y: 0, z: 0 }, color: 'rgba(220, 60, 50, 0.88)', label: '+X' },
+            { idx: [0, 4, 7, 3], normal: { x: -1, y: 0, z: 0 }, color: 'rgba(140, 35, 30, 0.88)', label: '-X' },
+            { idx: [3, 7, 6, 2], normal: { x: 0, y: 1, z: 0 }, color: 'rgba(60, 190, 90, 0.88)', label: '+Y' },
+            { idx: [0, 1, 5, 4], normal: { x: 0, y: -1, z: 0 }, color: 'rgba(30, 110, 50, 0.88)', label: '-Y' },
+            { idx: [4, 5, 6, 7], normal: { x: 0, y: 0, z: 1 }, color: 'rgba(55, 140, 230, 0.92)', label: '+Z' },
+            { idx: [0, 3, 2, 1], normal: { x: 0, y: 0, z: -1 }, color: 'rgba(30, 70, 130, 0.9)', label: '-Z' },
+        ];
+
+        faces.sort((a, b) => {
+            const za = (pts[a.idx[0]].z + pts[a.idx[1]].z + pts[a.idx[2]].z + pts[a.idx[3]].z) * 0.25;
+            const zb = (pts[b.idx[0]].z + pts[b.idx[1]].z + pts[b.idx[2]].z + pts[b.idx[3]].z) * 0.25;
+            return za - zb;
+        });
+
+        this._faceHits = [];
+        for (const face of faces) {
+            const poly = face.idx.map((i) => ({ x: pts[i].x, y: pts[i].y }));
+            const depth = (pts[face.idx[0]].z + pts[face.idx[1]].z + pts[face.idx[2]].z + pts[face.idx[3]].z) * 0.25;
+            this._faceHits.push({ poly, normal: face.normal, depth, label: face.label });
+
+            ctx.beginPath();
+            ctx.moveTo(poly[0].x, poly[0].y);
+            for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+            ctx.closePath();
+            ctx.fillStyle = face.color;
+            ctx.fill();
+            ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.4)' : 'rgba(255, 255, 255, 0.4)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            // Axis letter on the face (Blender nav cube vibe)
+            const cx = (poly[0].x + poly[1].x + poly[2].x + poly[3].x) * 0.25;
+            const cy = (poly[0].y + poly[1].y + poly[2].y + poly[3].y) * 0.25;
+            const nWorld = this._rotateVec(q, face.normal);
+            if (nWorld.z > 0.15) {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+                ctx.font = `600 ${Math.max(8, Math.min(cssW, cssH) * 0.08)}px -apple-system, BlinkMacSystemFont, sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(face.label.replace('+', '').replace('-', ''), cx, cy);
+            }
+        }
+    }
+
+    reset() {
+        this.value({ ...this._initialValue });
+        return this;
+    }
+}
+
 class Folder {
     /**
      * @param {Folder|DHGui} parent
@@ -2578,6 +3253,26 @@ class Folder {
     }
 
     /**
+     * 2D pose pad (unit square 0..1). Value: { x, y }.
+     * @param {string} name
+     * @param {{ x?: number, y?: number }} [value]
+     * @returns {Pose2DController}
+     */
+    pose2d(name, value = { x: 0.5, y: 0.5 }) {
+        return new Pose2DController(this, name, value);
+    }
+
+    /**
+     * 3D orientation cube. Value: unit quaternion { x, y, z, w }.
+     * @param {string} name
+     * @param {{ x?: number, y?: number, z?: number, w?: number }} [value]
+     * @returns {Pose3DController}
+     */
+    pose3d(name, value = { x: 0, y: 0, z: 0, w: 1 }) {
+        return new Pose3DController(this, name, value);
+    }
+
+    /**
      * Toggles folder expand/collapse
      */
     toggle() {
@@ -2849,6 +3544,10 @@ class Folder {
                     });
                 } else if (Utils.tryCreateColorController(parentFolder, target, key, value)) {
                     // Color: hex string, packed int, or { r, g, b[, a] }
+                } else if (Utils.tryCreatePose3dController(parentFolder, target, key, value)) {
+                    // Orientation quaternion { x, y, z, w }
+                } else if (Utils.tryCreatePose2dController(parentFolder, target, key, value)) {
+                    // Unit pose { x, y }
                 } else if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
                     // Check if it's a plain object (not Date, RegExp, etc.)
                     if (value.constructor === Object) {
@@ -3087,6 +3786,24 @@ class DHGui {
             : this._width;
         this._width = this._clampWidthValue(initialWidth);
         this.$wrapper.style.width = this._width + 'px';
+        this._syncCompactMode();
+
+        // Single panel ResizeObserver: scroll masks + canvas controllers + compact density.
+        this._resizeRaf = null;
+        if (typeof ResizeObserver !== 'undefined') {
+            this._resizeObserver = new ResizeObserver(() => {
+                if (this._resizeRaf) cancelAnimationFrame(this._resizeRaf);
+                this._resizeRaf = requestAnimationFrame(() => {
+                    this._resizeRaf = null;
+                    this._syncCompactMode();
+                    if (typeof this._updateScrollMasks === 'function') {
+                        this._updateScrollMasks();
+                    }
+                    this._refreshCanvasControllers();
+                });
+            });
+            this._resizeObserver.observe(this.$wrapper);
+        }
 
         // Add to container
         this._container.appendChild(this.$el);
@@ -3116,6 +3833,7 @@ class DHGui {
         // Setup window resize handler to keep panel within viewport
         this._handleWindowResize = () => {
             this._clampPanelWidthToViewport();
+            this._syncCompactMode();
             // Only update positioning if panel is visible
             if (!this._hidden) {
                 this.constrainToViewport();
@@ -3241,6 +3959,18 @@ class DHGui {
     /** @returns {boolean} */
     _isCompactViewport() {
         return window.innerWidth <= Utils.COMPACT_MAX_WIDTH;
+    }
+
+    /**
+     * Compact (mobile) density when the viewport is narrow or the panel itself
+     * is physically squeezed below Utils.COMPACT_PANEL_WIDTH.
+     */
+    _syncCompactMode() {
+        const panelWidth = this.$wrapper?.offsetWidth || this._width;
+        const compact =
+            this._isCompactViewport() ||
+            panelWidth <= Utils.COMPACT_PANEL_WIDTH;
+        this.$el.classList.toggle('_compact', compact);
     }
 
     /**
@@ -3792,6 +4522,51 @@ class DHGui {
                 image-rendering: pixelated;
             }
 
+            .controller._pose2d,
+            .controller._pose3d {
+                align-items: flex-start;
+            }
+
+            .controller._pose2d .controller-widget,
+            .controller._pose3d .controller-widget {
+                display: block;
+                width: 100%;
+                min-width: 0;
+                min-height: 0;
+            }
+
+            .pose2d-pad,
+            .pose3d-view {
+                width: 100%;
+                max-width: 200px;
+                aspect-ratio: 1 / 1;
+                height: auto;
+                display: block;
+                box-sizing: border-box;
+                border: 1px solid rgba(255, 255, 255, 0.12);
+                border-radius: 6px;
+                corner-shape: squircle;
+                background-color: rgba(255, 255, 255, 0.04);
+                overflow: hidden;
+                cursor: crosshair;
+                touch-action: none;
+                -webkit-tap-highlight-color: transparent;
+            }
+
+            .pose3d-view {
+                cursor: grab;
+            }
+
+            .pose3d-view:active {
+                cursor: grabbing;
+            }
+
+            :host(._theme-light) .pose2d-pad,
+            :host(._theme-light) .pose3d-view {
+                border-color: rgba(0, 0, 0, 0.12);
+                background-color: rgba(0, 0, 0, 0.04);
+            }
+
             .controller._select select {
                 width: 100%;
                 padding: 4px 6px;
@@ -4295,7 +5070,7 @@ class DHGui {
                 color: rgba(0, 0, 0, 0.9);
             }
 
-            /* Compact layout for phones / narrow viewports */
+            /* Viewport-only: phone margins / max box (not panel-width compact) */
             @media (max-width: 640px) {
                 :host {
                     top: 8px;
@@ -4303,190 +5078,199 @@ class DHGui {
                 }
 
                 .wrapper {
-                    --controller-padding-vertical: 2px;
-                    --controller-padding-horizontal: 8px;
-                    --controller-padding: var(--controller-padding-vertical) var(--controller-padding-horizontal);
-                    min-width: ${Utils.MIN_WIDTH}px;
                     max-width: calc(100vw - 16px);
                     max-height: calc(100dvh - 16px);
-                    font-size: 10px;
-                    border-radius: 8px;
-                    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
                 }
+            }
 
-                .title {
-                    padding: 6px 4px;
-                    gap: 4px;
-                }
+            /* Compact density: narrow viewport OR physically narrow panel */
+            :host(._compact) .wrapper {
+                --controller-padding-vertical: 2px;
+                --controller-padding-horizontal: 8px;
+                --controller-padding: var(--controller-padding-vertical) var(--controller-padding-horizontal);
+                min-width: ${Utils.MIN_WIDTH}px;
+                font-size: 10px;
+                border-radius: 8px;
+                box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+            }
 
-                .title-text {
-                    padding-left: 24px;
-                    padding-right: 6px;
-                }
+            :host(._compact) .title {
+                padding: 6px 4px;
+                gap: 4px;
+            }
 
-                .title._has-theme .title-text,
-                .title._has-search .title-text {
-                    padding-right: 24px;
-                }
+            :host(._compact) .title-text {
+                padding-left: 24px;
+                padding-right: 6px;
+            }
 
-                .title._has-search._has-theme .title-text {
-                    padding-right: 46px;
-                }
+            :host(._compact) .title._has-theme .title-text,
+            :host(._compact) .title._has-search .title-text {
+                padding-right: 24px;
+            }
 
-                .triangle {
-                    left: 6px;
-                    width: 20px;
-                    height: 20px;
-                }
+            :host(._compact) .title._has-search._has-theme .title-text {
+                padding-right: 46px;
+            }
 
-                .triangle:before {
-                    border-left-width: 2.5px;
-                    border-right-width: 2.5px;
-                    border-top-width: 5px;
-                }
+            :host(._compact) .triangle {
+                left: 6px;
+                width: 20px;
+                height: 20px;
+            }
 
-                .title-icon {
-                    width: 20px;
-                    height: 20px;
-                }
+            :host(._compact) .triangle:before {
+                border-left-width: 2.5px;
+                border-right-width: 2.5px;
+                border-top-width: 5px;
+            }
 
-                .title-icon svg {
-                    width: 12px;
-                    height: 12px;
-                }
+            :host(._compact) .title-icon {
+                width: 20px;
+                height: 20px;
+            }
 
-                .theme-toggle {
-                    right: 6px;
-                }
+            :host(._compact) .title-icon svg {
+                width: 12px;
+                height: 12px;
+            }
 
-                .search-toggle {
-                    right: 6px;
-                }
+            :host(._compact) .theme-toggle {
+                right: 6px;
+            }
 
-                .title._has-theme .search-toggle {
-                    right: 28px;
-                }
+            :host(._compact) .search-toggle {
+                right: 6px;
+            }
 
-                .scroll-mask {
-                    height: 28px;
-                }
+            :host(._compact) .title._has-theme .search-toggle {
+                right: 28px;
+            }
 
-                .scroll-mask._top {
-                    top: 28px;
-                }
+            :host(._compact) .scroll-mask {
+                height: 28px;
+            }
 
-                .wrapper .children {
-                    padding-bottom: 6px;
-                }
+            :host(._compact) .scroll-mask._top {
+                top: 28px;
+            }
 
-                .controller-name {
-                    flex: 0 0 42%;
-                    min-width: 64px;
-                    padding-right: 6px;
-                    font-size: 10px;
-                }
+            :host(._compact) .wrapper .children {
+                padding-bottom: 6px;
+            }
 
-                .controller input[type="number"],
-                .controller input[type="text"] {
-                    padding: 3px 5px;
-                    font-size: 10px;
-                    border-radius: 4px;
-                }
+            :host(._compact) .controller-name {
+                flex: 0 0 42%;
+                min-width: 64px;
+                padding-right: 6px;
+                font-size: 10px;
+            }
 
-                .controller._color .color-display {
-                    width: 24px;
-                    height: 16px;
-                    border-radius: 4px;
-                }
+            :host(._compact) .controller input[type="number"],
+            :host(._compact) .controller input[type="text"] {
+                padding: 3px 5px;
+                font-size: 10px;
+                border-radius: 4px;
+            }
 
-                .controller._button .controller-widget {
-                    padding: 2px 0;
-                }
+            :host(._compact) .controller._color .color-display {
+                width: 24px;
+                height: 16px;
+                border-radius: 4px;
+            }
 
-                .controller._button button {
-                    padding: 5px 8px;
-                    font-size: 10px;
-                    border-radius: 4px;
-                }
+            :host(._compact) .controller._button .controller-widget {
+                padding: 2px 0;
+            }
 
-                .controller._select select {
-                    padding: 3px 5px;
-                    font-size: 10px;
-                    border-radius: 4px;
-                }
+            :host(._compact) .controller._button button {
+                padding: 5px 8px;
+                font-size: 10px;
+                border-radius: 4px;
+            }
 
-                .controller._checkbox input[type="checkbox"] {
-                    width: 16px;
-                    height: 16px;
-                }
+            :host(._compact) .controller._select select {
+                padding: 3px 5px;
+                font-size: 10px;
+                border-radius: 4px;
+            }
 
-                .controller._checkbox .controller-widget {
-                    padding: 6px 0;
-                    margin: -6px 0;
-                }
+            :host(._compact) .controller._checkbox input[type="checkbox"] {
+                width: 16px;
+                height: 16px;
+            }
 
-                .controller._int .controller-widget,
-                .controller._float .controller-widget {
-                    height: 16px;
-                }
+            :host(._compact) .controller._checkbox .controller-widget {
+                padding: 6px 0;
+                margin: -6px 0;
+            }
 
-                .controller._int .slider-track,
-                .controller._float .slider-track {
-                    height: 16px;
-                    border-radius: 4px;
-                }
+            :host(._compact) .controller._int .controller-widget,
+            :host(._compact) .controller._float .controller-widget {
+                height: 16px;
+            }
 
-                .slider-fill {
-                    border-radius: 4px;
-                }
+            :host(._compact) .controller._pose2d .controller-widget,
+            :host(._compact) .controller._pose3d .controller-widget {
+                min-height: 0;
+            }
 
-                .slider-value {
-                    left: 4px;
-                    font-size: 10px;
-                }
+            :host(._compact) .controller._int .slider-track,
+            :host(._compact) .controller._float .slider-track {
+                height: 16px;
+                border-radius: 4px;
+            }
 
-                .slider-input {
-                    height: 16px;
-                    padding: 0 4px;
-                    font-size: 10px;
-                    border-radius: 4px;
-                }
+            :host(._compact) .slider-fill {
+                border-radius: 4px;
+            }
 
-                .slider-input-button {
-                    width: 16px;
-                    height: 16px;
-                    margin-left: 4px;
-                    font-size: 10px;
-                    border-radius: 4px;
-                }
+            :host(._compact) .slider-value {
+                left: 4px;
+                font-size: 10px;
+            }
 
-                .folder {
-                    border-left-width: 1.5px;
-                }
+            :host(._compact) .slider-input {
+                height: 16px;
+                padding: 0 4px;
+                font-size: 10px;
+                border-radius: 4px;
+            }
 
-                .folder-title {
-                    padding: 4px 8px;
-                    padding-left: 22px;
-                    font-size: 10px;
-                }
+            :host(._compact) .slider-input-button {
+                width: 16px;
+                height: 16px;
+                margin-left: 4px;
+                font-size: 10px;
+                border-radius: 4px;
+            }
 
-                .folder-title .triangle {
-                    left: 8px;
-                    width: 8px;
-                    height: 8px;
-                }
+            :host(._compact) .folder {
+                border-left-width: 1.5px;
+            }
 
-                .folder-copy {
-                    width: 16px;
-                    height: 16px;
-                    margin-left: 4px;
-                    opacity: 0.4;
-                }
+            :host(._compact) .folder-title {
+                padding: 4px 8px;
+                padding-left: 22px;
+                font-size: 10px;
+            }
 
-                .folder-copy svg {
-                    width: 12px;
-                    height: 12px;
-                }
+            :host(._compact) .folder-title .triangle {
+                left: 8px;
+                width: 8px;
+                height: 8px;
+            }
+
+            :host(._compact) .folder-copy {
+                width: 16px;
+                height: 16px;
+                margin-left: 4px;
+                opacity: 0.4;
+            }
+
+            :host(._compact) .folder-copy svg {
+                width: 12px;
+                height: 12px;
             }
 
             /* Touch devices without hover: keep copy affordance visible */
@@ -4533,7 +5317,29 @@ class DHGui {
                 this._search.$host.classList.remove('_theme-light');
             }
         }
+        // Refresh pose canvases (colors depend on theme).
+        this._refreshCanvasControllers();
         return this;
+    }
+
+    /**
+     * Re-render canvas-backed controllers (pose2d / pose3d) after layout or theme changes.
+     */
+    _refreshCanvasControllers() {
+        const walk = (node) => {
+            if (!node) return;
+            if (Array.isArray(node.controllers)) {
+                for (const c of node.controllers) {
+                    if (c && (c._type === 'pose2d' || c._type === 'pose3d') && typeof c.updateDisplay === 'function') {
+                        c.updateDisplay();
+                    }
+                }
+            }
+            if (Array.isArray(node.folders)) {
+                for (const f of node.folders) walk(f);
+            }
+        };
+        walk(this);
     }
 
     /**
@@ -4848,6 +5654,7 @@ class DHGui {
             if (isResizing) {
                 isResizing = false;
                 this.$el.classList.remove('_resizing');
+                this._syncCompactMode();
 
                 // Remove document listeners when resizing stops
                 document.removeEventListener('mousemove', resize);
@@ -4887,11 +5694,8 @@ class DHGui {
         // Update masks on scroll
         this.$children.addEventListener('scroll', updateMasks);
 
-        // Update masks on resize
-        const resizeObserver = new ResizeObserver(updateMasks);
-        resizeObserver.observe(this.$children);
-
-        // Initial update
+        // Initial update (panel ResizeObserver in constructor also keeps this in sync)
+        this._updateScrollMasks = updateMasks;
         updateMasks();
     }
 
@@ -5189,6 +5993,26 @@ class DHGui {
      */
     canvas(canvas) {
         return new CanvasController(this, canvas);
+    }
+
+    /**
+     * 2D pose pad (unit square 0..1). Value: { x, y }.
+     * @param {string} name
+     * @param {{ x?: number, y?: number }} [value]
+     * @returns {Pose2DController}
+     */
+    pose2d(name, value = { x: 0.5, y: 0.5 }) {
+        return new Pose2DController(this, name, value);
+    }
+
+    /**
+     * 3D orientation cube. Value: unit quaternion { x, y, z, w }.
+     * @param {string} name
+     * @param {{ x?: number, y?: number, z?: number, w?: number }} [value]
+     * @returns {Pose3DController}
+     */
+    pose3d(name, value = { x: 0, y: 0, z: 0, w: 1 }) {
+        return new Pose3DController(this, name, value);
     }
 
     /**
@@ -5499,6 +6323,10 @@ class DHGui {
                     });
                 } else if (Utils.tryCreateColorController(parentFolder, target, key, value)) {
                     // Color: hex string, packed int, or { r, g, b[, a] }
+                } else if (Utils.tryCreatePose3dController(parentFolder, target, key, value)) {
+                    // Orientation quaternion { x, y, z, w }
+                } else if (Utils.tryCreatePose2dController(parentFolder, target, key, value)) {
+                    // Unit pose { x, y }
                 } else if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
                     // Check if it's a plain object (not Date, RegExp, etc.)
                     if (value.constructor === Object) {
@@ -5617,6 +6445,10 @@ class DHGui {
                     });
                 } else if (Utils.tryCreateColorController(parentFolder, target, key, value)) {
                     // Color: hex string, packed int, or { r, g, b[, a] }
+                } else if (Utils.tryCreatePose3dController(parentFolder, target, key, value)) {
+                    // Orientation quaternion { x, y, z, w }
+                } else if (Utils.tryCreatePose2dController(parentFolder, target, key, value)) {
+                    // Unit pose { x, y }
                 } else if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
                     // Check if it's a plain object (not Date, RegExp, etc.)
                     if (value.constructor === Object) {
