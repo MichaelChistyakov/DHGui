@@ -59,6 +59,13 @@ Usage:
     // Touch-friendly; compact layout on narrow screens
 */
 
+/** Absolute minimum panel width (px). */
+const MIN_WIDTH = 148;
+/** Viewport width at/below which the panel uses compact (mobile) metrics. */
+const COMPACT_MAX_WIDTH = 640;
+/** Panel width at/below which compact density is enabled on a wide viewport. */
+const COMPACT_PANEL_WIDTH = 240;
+
 /** Magnifying-glass icon for the title search button. */
 const ICON_SEARCH =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.75" cy="6.75" r="4.25"/><path d="M10.25 10.25 L13.5 13.5"/></svg>';
@@ -268,19 +275,9 @@ class Effects {
 }
 
 /**
- * Shared helpers: pointer coords, colors, import helpers, panel metrics.
+ * Shared helpers: pointer coords, colors, import helpers.
  */
 class Utils {
-    /** Absolute minimum panel width (px). */
-    static MIN_WIDTH = 148;
-    /** Viewport width at/below which the panel uses compact (mobile) metrics. */
-    static COMPACT_MAX_WIDTH = 640;
-    /**
-     * Panel width at/below which compact density is enabled even on a wide viewport.
-     * Kept below the default panel width (280) so desktop stays non-compact by default.
-     */
-    static COMPACT_PANEL_WIDTH = 240;
-
     /**
      * Client coordinates from mouse or touch event (including touchend via changedTouches).
      * @param {MouseEvent|TouchEvent} e
@@ -3780,9 +3777,9 @@ class DHGui {
         this._setupTouchAndWheelGuards();
 
         // Set initial width for wrapper (clamped for narrow viewports)
-        // Compact: half the viewport, but never below Utils.MIN_WIDTH.
+        // Compact: half the viewport, but never below MIN_WIDTH.
         const initialWidth = this._isCompactViewport()
-            ? Math.max(Utils.MIN_WIDTH, window.innerWidth * 0.5)
+            ? Math.max(MIN_WIDTH, window.innerWidth * 0.5)
             : this._width;
         this._width = this._clampWidthValue(initialWidth);
         this.$wrapper.style.width = this._width + 'px';
@@ -3958,18 +3955,18 @@ class DHGui {
 
     /** @returns {boolean} */
     _isCompactViewport() {
-        return window.innerWidth <= Utils.COMPACT_MAX_WIDTH;
+        return window.innerWidth <= COMPACT_MAX_WIDTH;
     }
 
     /**
      * Compact (mobile) density when the viewport is narrow or the panel itself
-     * is physically squeezed below Utils.COMPACT_PANEL_WIDTH.
+     * is physically squeezed below COMPACT_PANEL_WIDTH.
      */
     _syncCompactMode() {
         const panelWidth = this.$wrapper?.offsetWidth || this._width;
         const compact =
             this._isCompactViewport() ||
-            panelWidth <= Utils.COMPACT_PANEL_WIDTH;
+            panelWidth <= COMPACT_PANEL_WIDTH;
         this.$el.classList.toggle('_compact', compact);
     }
 
@@ -3979,7 +3976,7 @@ class DHGui {
      */
     _clampWidthValue(width) {
         const margin = this._isCompactViewport() ? 8 : 20;
-        const minWidth = Utils.MIN_WIDTH;
+        const minWidth = MIN_WIDTH;
         const maxWidth = Math.min(960, Math.max(minWidth, window.innerWidth - margin * 2));
         return Math.max(minWidth, Math.min(Number(width) || minWidth, maxWidth));
     }
@@ -4074,7 +4071,7 @@ class DHGui {
                 position: relative;
                 display: flex;
                 flex-direction: column;
-                min-width: ${Utils.MIN_WIDTH}px;
+                min-width: ${MIN_WIDTH}px;
                 max-width: min(960px, calc(100vw - 40px));
                 max-height: min(90vh, calc(100dvh - 40px));
                 background-color: rgba(31, 31, 31, 0.75);
@@ -5088,7 +5085,7 @@ class DHGui {
                 --controller-padding-vertical: 2px;
                 --controller-padding-horizontal: 8px;
                 --controller-padding: var(--controller-padding-vertical) var(--controller-padding-horizontal);
-                min-width: ${Utils.MIN_WIDTH}px;
+                min-width: ${MIN_WIDTH}px;
                 font-size: 10px;
                 border-radius: 8px;
                 box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
@@ -5625,7 +5622,7 @@ class DHGui {
             const { x: clientX } = Utils.getPointerClient(e);
             const deltaX = clientX - startX;
 
-            const minWidth = Utils.MIN_WIDTH;
+            const minWidth = MIN_WIDTH;
             const viewportWidth = window.innerWidth;
             const minMargin = this._isCompactViewport() ? 8 : 20;
 
