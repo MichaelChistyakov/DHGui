@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite'
+import { devNetworkQrPlugin } from './vite-plugins/dev-network-qr.mjs'
 
 /**
  * index.html loads the app via an inline cache-busting script (no static module tag).
@@ -52,7 +53,13 @@ function inlineScriptBundleEntryPlugin() {
 
 export default defineConfig({
   base: './',
-  plugins: [...inlineScriptBundleEntryPlugin()],
+  plugins: [...inlineScriptBundleEntryPlugin(), devNetworkQrPlugin()],
+  server: {
+    host: '0.0.0.0',
+  },
+  preview: {
+    host: '0.0.0.0',
+  },
   build: {
     rollupOptions: {
       output: {

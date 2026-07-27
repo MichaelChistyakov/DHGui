@@ -1,6 +1,6 @@
 # DHGui
 
-**v1.09** — a modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
+**v1.10** — a modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
 
 Drop in a single file, bind your settings object, and iterate in real time.
 
