@@ -2849,10 +2849,7 @@ class DHGui {
         this._title = title;
         this._container = container;
         this._width = options.width !== undefined ? options.width : 280;
-        // New option name: searchEnabled. Keep allowSearch as backward-compatible fallback.
-        this._allowSearch = options.searchEnabled !== undefined
-            ? options.searchEnabled
-            : (options.allowSearch !== undefined ? options.allowSearch : true);
+        this._searchEnabled = options.searchEnabled !== false;
         this._searchZIndex = options.searchZIndex !== undefined ? options.searchZIndex : 2147483000;
         this._search = null;
         this._hidden = false;
@@ -2879,7 +2876,7 @@ class DHGui {
 
         this.$title = document.createElement('div');
         this.$title.classList.add('title');
-        if (this._allowSearch) {
+        if (this._searchEnabled) {
             this.$title.classList.add('_has-search');
         }
 
@@ -2895,7 +2892,7 @@ class DHGui {
         this.$title.appendChild(titleTextSpan);
 
         // Optional search button
-        if (this._allowSearch) {
+        if (this._searchEnabled) {
             this.$searchToggle = document.createElement('div');
             this.$searchToggle.classList.add('title-icon', 'search-toggle');
             this.$searchToggle.title = 'Search';
@@ -4370,7 +4367,7 @@ class DHGui {
      * @returns {DHGui}
      */
     openSearch() {
-        if (!this._allowSearch) return this;
+        if (!this._searchEnabled) return this;
         if (!this._search) this._search = new SearchOverlay(this);
         this._search.open();
         return this;
