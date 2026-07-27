@@ -1,4 +1,4 @@
-// V 1.11
+// V 1.12
 
 /*
 © 2026 Michael Chistyakov https://michaelchistyakov.com
@@ -19,6 +19,7 @@ Usage:
     gui.checkbox('Enabled', true);
     gui.pose2d('Aim', { x: 0.5, y: 0.5 });
     gui.pose3d('Orientation', { x: 0, y: 0, z: 0, w: 1 });
+    gui.angle('Heading', 0); // radians, 0 = +X, CCW
 
     // Folders
     const folder = gui.folder('Advanced');
@@ -471,6 +472,33 @@ class Utils {
     }
 
     /**
+     * Wrap angle to [0, 2π).
+     * @param {*} value
+     * @returns {number}
+     */
+    static normalizeAngle(value) {
+        let a = typeof value === 'number' && Number.isFinite(value) ? value : 0;
+        const twoPi = Math.PI * 2;
+        a = a % twoPi;
+        if (a < 0) a += twoPi;
+        return a;
+    }
+
+    /**
+     * Shortest-path angle lerp; result wrapped to [0, 2π).
+     * @param {number} from
+     * @param {number} to
+     * @param {number} t
+     * @returns {number}
+     */
+    static lerpAngle(from, to, t) {
+        let d = to - from;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        return Utils.normalizeAngle(from + d * t);
+    }
+
+    /**
      * Create a pose2d controller and write back into the bound object.
      * @param {Folder|DHGui} parentFolder
      * @param {Object} target
@@ -631,8 +659,37 @@ class Utils {
         };
     }
 
-    /** Max CSS size (px) for pose2d / pose3d canvases. */
+    /** Max CSS size (px) for pose / angle canvases. */
     static POSE_CANVAS_MAX = 200;
+    /** Reset animation duration for pose / angle controllers (ms). */
+    static POSE_RESET_MS = 150;
+
+    /**
+     * Compact number for canvas readouts (trim trailing zeros).
+     * @param {number} n
+     * @param {number} [digits=2]
+     * @returns {string}
+     */
+    static formatCompactNumber(n, digits = 2) {
+        return String(Number(Number(n).toFixed(digits)));
+    }
+
+    /**
+     * Bottom-left value label on pose / angle canvases.
+     * @param {CanvasRenderingContext2D} ctx
+     * @param {string} text
+     * @param {number} cssW
+     * @param {number} cssH
+     * @param {boolean} light
+     */
+    static drawCanvasValueLabel(ctx, text, cssW, cssH, light) {
+        const fontSize = Math.max(8, Math.min(10, Math.min(cssW, cssH) * 0.06));
+        ctx.font = `400 ${fontSize}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'bottom';
+        ctx.fillStyle = light ? 'rgba(0, 0, 0, 0.42)' : 'rgba(255, 255, 255, 0.42)';
+        ctx.fillText(text, 5, cssH - 4);
+    }
 
     /**
      * Backing-store scale for crisp canvas on retina (at least 2×).
@@ -2530,6 +2587,7 @@ class Pose2DController extends Controller {
         this._initialValue = { x: normalized.x, y: normalized.y };
         this._value = { x: normalized.x, y: normalized.y };
         this._dragging = false;
+        this._resetTween = { value: 0 };
 
         this.$canvas = document.createElement('canvas');
         this.$canvas.classList.add('pose2d-pad');
@@ -2555,6 +2613,7 @@ class Pose2DController extends Controller {
         const start = (e) => {
             e.preventDefault();
             e.stopPropagation();
+            SimpleTweener.remove(this._resetTween);
             this._dragging = true;
             this._setFromPointer(e);
             document.addEventListener('mousemove', this._onPointerMove);
@@ -2592,6 +2651,7 @@ class Pose2DController extends Controller {
 
     value(next) {
         if (next !== undefined) {
+            SimpleTweener.remove(this._resetTween);
             const normalized = Utils.normalizePose2d(next);
             this._value = { x: normalized.x, y: normalized.y };
             this._callOnChange();
@@ -2669,10 +2729,43 @@ class Pose2DController extends Controller {
         ctx.lineWidth = 1.5;
         ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.35)' : 'rgba(255, 255, 255, 0.55)';
         ctx.stroke();
+
+        Utils.drawCanvasValueLabel(
+            ctx,
+            `${Utils.formatCompactNumber(this._value.x)} / ${Utils.formatCompactNumber(this._value.y)}`,
+            cssW,
+            cssH,
+            light,
+        );
     }
 
     reset() {
-        this.value({ x: this._initialValue.x, y: this._initialValue.y });
+        SimpleTweener.remove(this._resetTween);
+        const from = { x: this._value.x, y: this._value.y };
+        const to = { x: this._initialValue.x, y: this._initialValue.y };
+        if (Math.abs(from.x - to.x) < 1e-6 && Math.abs(from.y - to.y) < 1e-6) {
+            return this;
+        }
+        this._resetTween.value = 0;
+        SimpleTweener.to(
+            this._resetTween,
+            { value: 1 },
+            Utils.POSE_RESET_MS,
+            (t) => {
+                this._value = {
+                    x: from.x + (to.x - from.x) * t,
+                    y: from.y + (to.y - from.y) * t,
+                };
+                this._callOnChange();
+                this.updateDisplay();
+            },
+            () => {
+                this._value = { x: to.x, y: to.y };
+                this._callOnChange();
+                this.updateDisplay();
+            },
+            Effects.easeInOutCubic,
+        );
         return this;
     }
 }
@@ -2933,10 +3026,246 @@ class Pose3DController extends Controller {
                 ctx.fillText(face.label.replace('+', '').replace('-', ''), cx, cy);
             }
         }
+
+        const qv = this._value;
+        Utils.drawCanvasValueLabel(
+            ctx,
+            [
+                Utils.formatCompactNumber(qv.x),
+                Utils.formatCompactNumber(qv.y),
+                Utils.formatCompactNumber(qv.z),
+                Utils.formatCompactNumber(qv.w),
+            ].join(' / '),
+            cssW,
+            cssH,
+            light,
+        );
     }
 
     reset() {
-        this.value({ ...this._initialValue });
+        SimpleTweener.remove(this._snapTween);
+        const from = {
+            x: this._value.x,
+            y: this._value.y,
+            z: this._value.z,
+            w: this._value.w,
+        };
+        const to = { ...this._initialValue };
+        this._snapTween.value = 0;
+        SimpleTweener.to(
+            this._snapTween,
+            { value: 1 },
+            Utils.POSE_RESET_MS,
+            (t) => {
+                this._value = Utils.quatSlerp(from, to, t);
+                this._callOnChange();
+                this.updateDisplay();
+            },
+            () => {
+                this._value = Utils.normalizePose3d(to);
+                this._callOnChange();
+                this.updateDisplay();
+            },
+            Effects.easeInOutCubic,
+        );
+        return this;
+    }
+}
+
+// --- AngleController ---
+/**
+ * Angle dial: circle with a ray and draggable handle.
+ * Value is radians in [0, 2π); 0 points +X (right), increases counterclockwise.
+ */
+class AngleController extends Controller {
+    constructor(parent, name, value = 0) {
+        const normalized = Utils.normalizeAngle(value);
+        super(parent, name, normalized, 'angle');
+        this._initialValue = normalized;
+        this._value = normalized;
+        this._dragging = false;
+        this._resetTween = { value: 0 };
+
+        this.$canvas = document.createElement('canvas');
+        this.$canvas.classList.add('angle-dial');
+        this.$canvas.setAttribute('aria-label', name || 'Angle');
+        this.$widget.appendChild(this.$canvas);
+        this._ctx = this.$canvas.getContext('2d');
+
+        this._onPointerMove = (e) => {
+            if (!this._dragging) return;
+            e.preventDefault();
+            this._setFromPointer(e);
+        };
+        this._onPointerUp = () => {
+            if (!this._dragging) return;
+            this._dragging = false;
+            document.removeEventListener('mousemove', this._onPointerMove);
+            document.removeEventListener('touchmove', this._onPointerMove);
+            document.removeEventListener('mouseup', this._onPointerUp);
+            document.removeEventListener('touchend', this._onPointerUp);
+            document.removeEventListener('touchcancel', this._onPointerUp);
+        };
+
+        const start = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            SimpleTweener.remove(this._resetTween);
+            this._dragging = true;
+            this._setFromPointer(e);
+            document.addEventListener('mousemove', this._onPointerMove);
+            document.addEventListener('touchmove', this._onPointerMove, { passive: false });
+            document.addEventListener('mouseup', this._onPointerUp);
+            document.addEventListener('touchend', this._onPointerUp);
+            document.addEventListener('touchcancel', this._onPointerUp);
+        };
+
+        this.$canvas.addEventListener('mousedown', start);
+        this.$canvas.addEventListener('touchstart', start, { passive: false });
+
+        requestAnimationFrame(() => this.updateDisplay());
+    }
+
+    _isLightTheme() {
+        const root = this.parent && this.parent.root;
+        return !!(root && root._theme === 'light');
+    }
+
+    _setFromPointer(e) {
+        const rect = this.$canvas.getBoundingClientRect();
+        const { x: clientX, y: clientY } = Utils.getPointerClient(e);
+        const cx = rect.left + rect.width * 0.5;
+        const cy = rect.top + rect.height * 0.5;
+        const dx = clientX - cx;
+        const dy = clientY - cy;
+        // Math convention: 0 = +X, CCW. Screen Y grows down → flip.
+        this._value = Utils.normalizeAngle(Math.atan2(-dy, dx));
+        this._callOnChange();
+        this.updateDisplay();
+    }
+
+    value(next) {
+        if (next !== undefined) {
+            SimpleTweener.remove(this._resetTween);
+            this._value = Utils.normalizeAngle(next);
+            this._callOnChange();
+            this.updateDisplay();
+            return this;
+        }
+        return this._value;
+    }
+
+    updateDisplay() {
+        const canvas = this.$canvas;
+        const ctx = this._ctx;
+        if (!canvas || !ctx) return;
+
+        const dpr = Utils.canvasDpr();
+        const cssW = Math.min(
+            Utils.POSE_CANVAS_MAX,
+            Math.max(1, Math.round(canvas.clientWidth || 88)),
+        );
+        const cssH = Math.min(
+            Utils.POSE_CANVAS_MAX,
+            Math.max(1, Math.round(canvas.clientHeight || cssW)),
+        );
+        if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
+            canvas.width = cssW * dpr;
+            canvas.height = cssH * dpr;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const light = this._isLightTheme();
+        ctx.clearRect(0, 0, cssW, cssH);
+
+        const cx = cssW * 0.5;
+        const cy = cssH * 0.5;
+        const handleR = Math.max(4, Math.min(cssW, cssH) * 0.055);
+        const ringR = Math.min(cssW, cssH) * 0.5 - handleR - 2;
+
+        // Outer ring
+        ctx.beginPath();
+        ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+        ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.18)' : 'rgba(255, 255, 255, 0.18)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Light crosshair
+        ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.08)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx - ringR, cy);
+        ctx.lineTo(cx + ringR, cy);
+        ctx.moveTo(cx, cy - ringR);
+        ctx.lineTo(cx, cy + ringR);
+        ctx.stroke();
+
+        const angle = this._value;
+        const hx = cx + Math.cos(angle) * ringR;
+        const hy = cy - Math.sin(angle) * ringR;
+
+        const root = this.parent && this.parent.root;
+        const host = root && root.$el;
+        let accent = '#6ee7b7';
+        if (host) {
+            const computed = getComputedStyle(host).getPropertyValue('--accent-color').trim();
+            if (computed) accent = computed;
+        }
+
+        // Ray
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(hx, hy);
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        // Center dot
+        ctx.fillStyle = light ? 'rgba(0, 0, 0, 0.35)' : 'rgba(255, 255, 255, 0.45)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(2, handleR * 0.35), 0, Math.PI * 2);
+        ctx.fill();
+
+        // Handle
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.arc(hx, hy, handleR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.35)' : 'rgba(255, 255, 255, 0.55)';
+        ctx.stroke();
+
+        const deg = Math.round((this._value * 180) / Math.PI);
+        Utils.drawCanvasValueLabel(ctx, `${deg}°`, cssW, cssH, light);
+    }
+
+    reset() {
+        SimpleTweener.remove(this._resetTween);
+        const from = this._value;
+        const to = this._initialValue;
+        let d = to - from;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        if (Math.abs(d) < 1e-6) return this;
+
+        this._resetTween.value = 0;
+        SimpleTweener.to(
+            this._resetTween,
+            { value: 1 },
+            Utils.POSE_RESET_MS,
+            (t) => {
+                this._value = Utils.lerpAngle(from, to, t);
+                this._callOnChange();
+                this.updateDisplay();
+            },
+            () => {
+                this._value = Utils.normalizeAngle(to);
+                this._callOnChange();
+                this.updateDisplay();
+            },
+            Effects.easeInOutCubic,
+        );
         return this;
     }
 }
@@ -3267,6 +3596,16 @@ class Folder {
      */
     pose3d(name, value = { x: 0, y: 0, z: 0, w: 1 }) {
         return new Pose3DController(this, name, value);
+    }
+
+    /**
+     * Angle dial. Value: radians in [0, 2π); 0 = +X, counterclockwise.
+     * @param {string} name
+     * @param {number} [value=0]
+     * @returns {AngleController}
+     */
+    angle(name, value = 0) {
+        return new AngleController(this, name, value);
     }
 
     /**
@@ -4520,12 +4859,14 @@ class DHGui {
             }
 
             .controller._pose2d,
-            .controller._pose3d {
+            .controller._pose3d,
+            .controller._angle {
                 align-items: flex-start;
             }
 
             .controller._pose2d .controller-widget,
-            .controller._pose3d .controller-widget {
+            .controller._pose3d .controller-widget,
+            .controller._angle .controller-widget {
                 display: block;
                 width: 100%;
                 min-width: 0;
@@ -4533,7 +4874,8 @@ class DHGui {
             }
 
             .pose2d-pad,
-            .pose3d-view {
+            .pose3d-view,
+            .angle-dial {
                 width: 100%;
                 max-width: 200px;
                 aspect-ratio: 1 / 1;
@@ -4550,16 +4892,19 @@ class DHGui {
                 -webkit-tap-highlight-color: transparent;
             }
 
-            .pose3d-view {
+            .pose3d-view,
+            .angle-dial {
                 cursor: grab;
             }
 
-            .pose3d-view:active {
+            .pose3d-view:active,
+            .angle-dial:active {
                 cursor: grabbing;
             }
 
             :host(._theme-light) .pose2d-pad,
-            :host(._theme-light) .pose3d-view {
+            :host(._theme-light) .pose3d-view,
+            :host(._theme-light) .angle-dial {
                 border-color: rgba(0, 0, 0, 0.12);
                 background-color: rgba(0, 0, 0, 0.04);
             }
@@ -5208,7 +5553,8 @@ class DHGui {
             }
 
             :host(._compact) .controller._pose2d .controller-widget,
-            :host(._compact) .controller._pose3d .controller-widget {
+            :host(._compact) .controller._pose3d .controller-widget,
+            :host(._compact) .controller._angle .controller-widget {
                 min-height: 0;
             }
 
@@ -5320,14 +5666,18 @@ class DHGui {
     }
 
     /**
-     * Re-render canvas-backed controllers (pose2d / pose3d) after layout or theme changes.
+     * Re-render canvas-backed controllers (pose / angle) after layout or theme changes.
      */
     _refreshCanvasControllers() {
         const walk = (node) => {
             if (!node) return;
             if (Array.isArray(node.controllers)) {
                 for (const c of node.controllers) {
-                    if (c && (c._type === 'pose2d' || c._type === 'pose3d') && typeof c.updateDisplay === 'function') {
+                    if (
+                        c &&
+                        (c._type === 'pose2d' || c._type === 'pose3d' || c._type === 'angle') &&
+                        typeof c.updateDisplay === 'function'
+                    ) {
                         c.updateDisplay();
                     }
                 }
@@ -6010,6 +6360,16 @@ class DHGui {
      */
     pose3d(name, value = { x: 0, y: 0, z: 0, w: 1 }) {
         return new Pose3DController(this, name, value);
+    }
+
+    /**
+     * Angle dial. Value: radians in [0, 2π); 0 = +X, counterclockwise.
+     * @param {string} name
+     * @param {number} [value=0]
+     * @returns {AngleController}
+     */
+    angle(name, value = 0) {
+        return new AngleController(this, name, value);
     }
 
     /**
