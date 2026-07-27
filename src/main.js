@@ -20,7 +20,7 @@ const lenis = new Lenis({
   smoothWheel: true,
 })
 
-const gui = new DHGui('DHGui', document.body, 300)
+const gui = new DHGui('DHGui', document.body, { width: 300 })
 gui.show()
 
 const controllers = gui.folder('Controllers')

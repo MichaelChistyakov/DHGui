@@ -1,6 +1,6 @@
 # DHGui
 
-**v1.07** — a modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
+**v1.09** — a modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
 
 Drop in a single file, bind your settings object, and iterate in real time.
 
@@ -10,6 +10,7 @@ Drop in a single file, bind your settings object, and iterate in real time.
 
 - Controllers: `int`, `float`, `color`, `checkbox`, `select`, `button`, `text`, `image`, `canvas`
 - Nested folders with smooth expand / collapse
+- Spotlight search over controllers and folders (fuzzy match, layout-agnostic typing, path hints)
 - Auto-generate UI from objects via `import()` and `connect()`
 - Color detection for hex strings, packed ints (`0xRRGGBB`), and `{ r, g, b[, a] }`
 - Persist state with `exportJSON()`, `saveLocal()`, `loadLocal()`
@@ -27,7 +28,10 @@ No npm package required — one ES module file, zero runtime dependencies.
 ```js
 import DHGui from './DHGui.js';
 
-const gui = new DHGui('Settings', document.body);
+const gui = new DHGui('Settings', document.body, {
+  width: 280,
+  allowSearch: true,
+});
 gui.show();
 ```
 
@@ -67,8 +71,31 @@ media.canvas(myCanvasElement);
 ### Constructor
 
 ```js
-new DHGui(title?, container?, width?)
-// defaults: 'DHGui', document.body, 280
+new DHGui(title?, container?, options?)
+// options defaults: { width: 280, allowSearch: true, searchZIndex: 2147483000 }
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `width` | `280` | Initial panel width (px) |
+| `allowSearch` | `true` | Show search icon in the title bar |
+| `searchZIndex` | `2147483000` | `z-index` of the search overlay |
+
+Passing a number as the third argument is still treated as `width` for compatibility.
+
+### Search
+
+Click the magnifier in the title bar (or call `openSearch()`):
+
+- Matches **controller labels**, **property keys**, and **folder names**
+- Ghost autocomplete + up to 5 suggestions with structural paths (`World/Environment/…`)
+- Folders are marked with a `Folder` badge
+- Arrow keys navigate suggestions; Enter / click expands ancestors, scrolls into view, and highlights the target
+- Typing is layout-agnostic via physical key codes (any OS keyboard layout → Latin)
+
+```js
+gui.openSearch();
+gui.closeSearch();
 ```
 
 ### Controllers
@@ -96,15 +123,15 @@ new DHGui(title?, container?, width?)
 
 ### Visibility & layout
 
-`show` / `hide` · `toggle` · `expand` / `collapse` · `open` / `close` · `expandAll` / `collapseAll` · `constrainToViewport` · `toggleTheme`
+`show` / `hide` · `toggle` · `expand` / `collapse` · `open` / `close` · `expandAll` / `collapseAll` · `constrainToViewport` · `toggleTheme` · `openSearch` / `closeSearch`
 
 ### Data & lifecycle
 
 `import` · `connect` · `exportJSON` · `loadJSON` · `saveLocal` · `loadLocal` · `reset` · `clear` · `destroy`
 
-### Controller instance
+### Controller / Folder instance
 
-`value()` · `name()` · `title()` · `min()` / `max()` · `onChange()` · `show()` / `hide()` · `reset()` · `destroy()` · `updateDisplay()`
+`value()` · `name()` · `title()` · `min()` / `max()` · `onChange()` · `propertyKey()` · `highlight()` · `show()` / `hide()` · `reset()` · `destroy()` · `updateDisplay()`
 
 ## This repository
 

@@ -1,4 +1,4 @@
-// V 1.07
+// V 1.09
 
 /*
 © 2026 Michael Chistyakov https://michaelchistyakov.com
@@ -8,7 +8,7 @@
 DHGui - Modern GUI Panel Utility
 
 Usage:
-    const gui = new DHGui('Settings', document.body);
+    const gui = new DHGui('Settings', document.body, { width: 280, allowSearch: true, searchZIndex: 2147483000 });
 
     // Manual controllers
     gui.int('Speed', 5, 0, 10);
@@ -37,6 +37,7 @@ Usage:
 
     // Theme and layout
     gui.toggleTheme()
+    gui.openSearch() / gui.closeSearch() // Spotlight search over controllers
     gui.constrainToViewport()
 
     // Controller methods
@@ -56,42 +57,27 @@ Usage:
     // Touch-friendly; compact layout on narrow screens
 */
 
-const SLIDE_DURATION_MS = 250;
-/** Vertical slide offset (px) while folders open/close — keep small so content doesn't overlap the title. */
-const SLIDE_Y_OFFSET_PX = 2;
-/** Absolute minimum panel width (px). */
-const DHGUI_MIN_WIDTH = 148;
-/** Viewport width at/below which the panel uses compact (mobile) metrics. */
-const DHGUI_COMPACT_MAX_WIDTH = 640;
+/** Magnifying-glass icon for the title search button. */
+const ICON_SEARCH =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.75" cy="6.75" r="4.25"/><path d="M10.25 10.25 L13.5 13.5"/></svg>';
+
+/** Half-circle contrast icon for the theme toggle. */
+const ICON_THEME =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 2.5 A5.5 5.5 0 0 0 8 13.5 Z" fill="currentColor"/></svg>';
+
+/** Copy icon for folder headers. */
+const ICON_FOLDER_COPY =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true" shape-rendering="geometricPrecision"><path d="M5.5 2A1.5 1.5 0 0 0 4 3.5V4h-.5A1.5 1.5 0 0 0 2 5.5v7A1.5 1.5 0 0 0 3.5 14h7a1.5 1.5 0 0 0 1.5-1.5V12h.5A1.5 1.5 0 0 0 14 10.5v-7A1.5 1.5 0 0 0 12.5 2h-7zM5 3.5a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5H12V5.5A1.5 1.5 0 0 0 10.5 4H5v-.5zM3.5 5h7a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5h-7a.5.5 0 0 1-.5-.5v-7a.5.5 0 0 1 .5-.5z"/></svg>';
 
 /**
- * Client coordinates from mouse or touch event (including touchend via changedTouches).
- * @param {MouseEvent|TouchEvent} e
- * @returns {{ x: number, y: number }}
+ * Animates object properties via requestAnimationFrame.
+ * SimpleTweener.to / .add / .remove
  */
-function getPointerClient(e) {
-    if (e.touches && e.touches.length > 0) {
-        return { x: e.touches[0].clientX, y: e.touches[0].clientY };
-    }
-    if (e.changedTouches && e.changedTouches.length > 0) {
-        return { x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY };
-    }
-    return { x: e.clientX, y: e.clientY };
-}
+class SimpleTweener {
+    static _tweens = [];
+    static _rafId = null;
 
-function easeInOutCubic(t) {
-    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-}
-
-/**
- * SimpleTweener - animates object properties via requestAnimationFrame.
- * add(tween) / remove(target) to control tweens.
- */
-const SimpleTweener = {
-    _tweens: [],
-    _rafId: null,
-
-    to(obj, props, durationMs, onUpdate, onComplete, easing = (t) => t) {
+    static to(obj, props, durationMs, onUpdate, onComplete, easing = (t) => t) {
         const from = {};
         for (const key in props) {
             from[key] = obj[key] !== undefined ? obj[key] : 0;
@@ -108,22 +94,22 @@ const SimpleTweener = {
         };
         this.add(tween);
         return tween;
-    },
+    }
 
-    add(tween) {
+    static add(tween) {
         this.remove(tween.obj);
         tween.startTime = performance.now();
         this._tweens.push(tween);
         if (this._rafId === null) {
             this._rafId = requestAnimationFrame(() => this._tick());
         }
-    },
+    }
 
-    remove(target) {
+    static remove(target) {
         this._tweens = this._tweens.filter((t) => t.obj !== target);
-    },
+    }
 
-    _tick() {
+    static _tick() {
         const now = performance.now();
         this._tweens = this._tweens.filter((tween) => {
             const elapsed = now - tween.startTime;
@@ -146,120 +132,979 @@ const SimpleTweener = {
         } else {
             this._rafId = null;
         }
-    },
-};
-
-function triggerView(target) {
-    const c = target.style.willChange;
-    target.style.willChange = '';
-    target.offsetWidth;
-    target.style.willChange = c;
+    }
 }
 
 /**
- * Slides down (expands) an element with height animation
- * @param {HTMLElement} target - Element to show
- * @param {Function} [handler] - Optional callback function called after animation
+ * Folder open/close slide animations.
  */
-function slideDown(target, handler) {
-    if (!target) return;
-    let ctrl = target.__slideController;
-    if (!ctrl) {
-        ctrl = target.__slideController = { value: 0, fullHeight: 0 };
-    }
-    if (ctrl.value >= 1) {
-        if (handler && typeof handler === 'function') handler();
-        return;
-    }
-    SimpleTweener.remove(ctrl);
+class Effects {
+    static SLIDE_DURATION_MS = 250;
+    /** Vertical slide offset (px) — keep small so content doesn't overlap the title. */
+    static SLIDE_Y_OFFSET_PX = 2;
 
-    const duration = SLIDE_DURATION_MS;
-    target.style.display = 'block';
-    target.style.overflow = 'hidden';
-    target.style.height = 'auto';
-    target.offsetHeight;
-    ctrl.fullHeight = target.scrollHeight;
-    target.style.maxHeight = '0';
-    target.offsetHeight;
-
-    if (ctrl.fullHeight <= 0) {
-        target.style.maxHeight = '';
-        target.style.overflow = '';
-        target.style.display = '';
-        ctrl.value = 1;
-        if (handler && typeof handler === 'function') handler();
-        return;
+    static easeInOutCubic(t) {
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     }
 
-    SimpleTweener.to(
-        ctrl,
-        { value: 1 },
-        duration,
-        (value) => {
-            target.style.maxHeight = value * ctrl.fullHeight + 'px';
-            target.style.opacity = value;
-            target.style.transform = `translateY(${ -SLIDE_Y_OFFSET_PX * (1-value) }px)`;
-        },
-        () => {
+    static triggerView(target) {
+        const c = target.style.willChange;
+        target.style.willChange = '';
+        target.offsetWidth;
+        target.style.willChange = c;
+    }
+
+    /**
+     * Slides down (expands) an element with height animation.
+     * @param {HTMLElement} target
+     * @param {Function} [handler]
+     */
+    static slideDown(target, handler) {
+        if (!target) return;
+        let ctrl = target.__slideController;
+        if (!ctrl) {
+            ctrl = target.__slideController = { value: 0, fullHeight: 0 };
+        }
+        if (ctrl.value >= 1) {
+            if (handler && typeof handler === 'function') handler();
+            return;
+        }
+        SimpleTweener.remove(ctrl);
+
+        const duration = Effects.SLIDE_DURATION_MS;
+        target.style.display = 'block';
+        target.style.overflow = 'hidden';
+        target.style.height = 'auto';
+        target.offsetHeight;
+        ctrl.fullHeight = target.scrollHeight;
+        target.style.maxHeight = '0';
+        target.offsetHeight;
+
+        if (ctrl.fullHeight <= 0) {
             target.style.maxHeight = '';
             target.style.overflow = '';
-            target.style.display = ''; // keep visible (clear inline)
-            target.style.opacity = '';
-            target.style.transform = '';
+            target.style.display = '';
             ctrl.value = 1;
             if (handler && typeof handler === 'function') handler();
-        },
-        easeInOutCubic
-    );
+            return;
+        }
+
+        SimpleTweener.to(
+            ctrl,
+            { value: 1 },
+            duration,
+            (value) => {
+                target.style.maxHeight = value * ctrl.fullHeight + 'px';
+                target.style.opacity = value;
+                target.style.transform = `translateY(${-Effects.SLIDE_Y_OFFSET_PX * (1 - value)}px)`;
+            },
+            () => {
+                target.style.maxHeight = '';
+                target.style.overflow = '';
+                target.style.display = '';
+                target.style.opacity = '';
+                target.style.transform = '';
+                ctrl.value = 1;
+                if (handler && typeof handler === 'function') handler();
+            },
+            Effects.easeInOutCubic
+        );
+    }
+
+    /**
+     * Slides up (collapses) an element with height animation.
+     * @param {HTMLElement} target
+     * @param {Function} [handler]
+     */
+    static slideUp(target, handler) {
+        if (!target) return;
+        let ctrl = target.__slideController;
+        if (!ctrl) {
+            ctrl = target.__slideController = { value: 1, fullHeight: 0 };
+        }
+        if (ctrl.value <= 0) {
+            target.style.display = 'none';
+            if (handler && typeof handler === 'function') handler();
+            return;
+        }
+        SimpleTweener.remove(ctrl);
+
+        const duration = Effects.SLIDE_DURATION_MS;
+        ctrl.fullHeight = target.scrollHeight;
+        target.style.overflow = 'hidden';
+        target.style.maxHeight = ctrl.fullHeight + 'px';
+        target.offsetHeight;
+
+        SimpleTweener.to(
+            ctrl,
+            { value: 0 },
+            duration,
+            (value) => {
+                target.style.maxHeight = value * ctrl.fullHeight + 'px';
+                target.style.opacity = value;
+                target.style.transform = `translateY(${-Effects.SLIDE_Y_OFFSET_PX * (1 - value)}px)`;
+            },
+            () => {
+                target.style.maxHeight = '';
+                target.style.overflow = '';
+                target.style.display = 'none';
+                target.style.opacity = '0';
+                target.style.transform = '';
+                ctrl.value = 0;
+
+                Effects.triggerView(target);
+
+                if (handler && typeof handler === 'function') handler();
+            },
+            Effects.easeInOutCubic
+        );
+    }
 }
 
 /**
- * Slides up (collapses) an element with height animation
- * @param {HTMLElement} target - Element to hide
- * @param {Function} [handler] - Optional callback function called after animation
+ * Shared helpers: pointer coords, colors, import helpers, panel metrics.
  */
-function slideUp(target, handler) {
-    if (!target) return;
-    let ctrl = target.__slideController;
-    if (!ctrl) {
-        ctrl = target.__slideController = { value: 1, fullHeight: 0 };
+class Utils {
+    /** Absolute minimum panel width (px). */
+    static MIN_WIDTH = 148;
+    /** Viewport width at/below which the panel uses compact (mobile) metrics. */
+    static COMPACT_MAX_WIDTH = 640;
+
+    /**
+     * Client coordinates from mouse or touch event (including touchend via changedTouches).
+     * @param {MouseEvent|TouchEvent} e
+     * @returns {{ x: number, y: number }}
+     */
+    static getPointerClient(e) {
+        if (e.touches && e.touches.length > 0) {
+            return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }
+        if (e.changedTouches && e.changedTouches.length > 0) {
+            return { x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY };
+        }
+        return { x: e.clientX, y: e.clientY };
     }
-    if (ctrl.value <= 0) {
-        target.style.display = 'none';
-        if (handler && typeof handler === 'function') handler();
-        return;
+
+    /**
+     * @param {*} value
+     * @returns {boolean}
+     */
+    static isHexColorString(value) {
+        return typeof value === 'string' && (
+            /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value) ||
+            /^0x[0-9a-f]{6}$/i.test(value)
+        );
     }
-    SimpleTweener.remove(ctrl);
 
-    const duration = SLIDE_DURATION_MS;
-    ctrl.fullHeight = target.scrollHeight;
-    target.style.overflow = 'hidden';
-    target.style.maxHeight = ctrl.fullHeight + 'px';
-    target.offsetHeight;
+    /**
+     * Plain { r, g, b } or { r, g, b, a } color object (channels 0–1 or 0–255).
+     * @param {*} value
+     * @returns {boolean}
+     */
+    static isRgbColorObject(value) {
+        return !!value &&
+            typeof value === 'object' &&
+            !Array.isArray(value) &&
+            value.constructor === Object &&
+            typeof value.r === 'number' &&
+            typeof value.g === 'number' &&
+            typeof value.b === 'number';
+    }
 
-    SimpleTweener.to(
-        ctrl,
-        { value: 0 },
-        duration,
-        (value) => {
-            target.style.maxHeight = value * ctrl.fullHeight + 'px';
-            target.style.opacity = value;
-            target.style.transform = `translateY(${ -SLIDE_Y_OFFSET_PX * (1-value) }px)`;
-        },
-        () => {
-            target.style.maxHeight = '';
-            target.style.overflow = '';
-            target.style.display = 'none';
-            target.style.opacity = '0';
-            target.style.transform = '';
-            ctrl.value = 0;
+    /**
+     * Packed 0xRRGGBB integer whose property name suggests a color.
+     * @param {*} value
+     * @param {string} [key]
+     * @returns {boolean}
+     */
+    static isPackedColorNumber(value, key) {
+        return typeof value === 'number' &&
+            Number.isInteger(value) &&
+            value >= 0 &&
+            value <= 0xffffff &&
+            typeof key === 'string' &&
+            /color/i.test(key);
+    }
 
-            triggerView(target);
+    /**
+     * @param {*} value
+     * @param {string} [key]
+     * @returns {boolean}
+     */
+    static isColorValue(value, key) {
+        return Utils.isHexColorString(value) ||
+            Utils.isRgbColorObject(value) ||
+            Utils.isPackedColorNumber(value, key);
+    }
 
-            if (handler && typeof handler === 'function') handler();
-        },
-        easeInOutCubic
-    );
+    /**
+     * Convert supported color formats to `#rrggbb` for the color input.
+     * @param {*} value
+     * @returns {string}
+     */
+    static colorToHex(value) {
+        if (typeof value === 'number' && Number.isFinite(value)) {
+            return '#' + (value & 0xffffff).toString(16).padStart(6, '0');
+        }
+        if (Utils.isRgbColorObject(value)) {
+            const isUnit = value.r <= 1 && value.g <= 1 && value.b <= 1;
+            const to8 = (c) => Math.round(Math.max(0, Math.min(255, isUnit ? c * 255 : c)));
+            return '#' + [to8(value.r), to8(value.g), to8(value.b)]
+                .map((n) => n.toString(16).padStart(2, '0'))
+                .join('');
+        }
+        if (typeof value === 'string') {
+            const trimmed = value.trim();
+            if (trimmed.startsWith('#')) {
+                if (/^#[0-9a-f]{3}$/i.test(trimmed)) {
+                    return '#' + trimmed.slice(1).split('').map((c) => c + c).join('');
+                }
+                return trimmed;
+            }
+            if (trimmed.startsWith('0x') || trimmed.startsWith('0X')) {
+                return '#' + trimmed.slice(2).padStart(6, '0');
+            }
+            if (/^[0-9a-f]{6}$/i.test(trimmed)) return '#' + trimmed;
+            if (/^[0-9a-f]{3}$/i.test(trimmed)) {
+                return '#' + trimmed.split('').map((c) => c + c).join('');
+            }
+        }
+        return '#ffffff';
+    }
+
+    /**
+     * Convert `#rrggbb` back to the original color format used by the bound object.
+     * @param {string} hex
+     * @param {*} original
+     * @returns {*}
+     */
+    static hexToColorValue(hex, original) {
+        const cleaned = String(hex).replace(/^#/, '').toLowerCase().padStart(6, '0').slice(-6);
+        const packed = parseInt(cleaned, 16);
+
+        if (typeof original === 'number') {
+            return packed;
+        }
+
+        if (Utils.isRgbColorObject(original)) {
+            const isUnit = original.r <= 1 && original.g <= 1 && original.b <= 1;
+            const r8 = parseInt(cleaned.slice(0, 2), 16);
+            const g8 = parseInt(cleaned.slice(2, 4), 16);
+            const b8 = parseInt(cleaned.slice(4, 6), 16);
+            const next = {
+                r: isUnit ? r8 / 255 : r8,
+                g: isUnit ? g8 / 255 : g8,
+                b: isUnit ? b8 / 255 : b8,
+            };
+            if (typeof original.a === 'number') {
+                next.a = original.a;
+            }
+            return next;
+        }
+
+        if (typeof original === 'string' && /^0x/i.test(original)) {
+            return '0x' + cleaned;
+        }
+
+        return '#' + cleaned;
+    }
+
+    /**
+     * Create a color controller when the value looks like a color; bind write-back in original format.
+     * @param {Folder|DHGui} parentFolder
+     * @param {Object} target
+     * @param {string} key
+     * @param {*} value
+     * @returns {boolean}
+     */
+    static tryCreateColorController(parentFolder, target, key, value) {
+        if (!Utils.isColorValue(value, key)) return false;
+
+        const original = value;
+        const controller = parentFolder.color(key, Utils.colorToHex(value));
+        controller.propertyKey(key);
+        controller.onChange((hex) => {
+            const next = Utils.hexToColorValue(hex, original);
+            if (Utils.isRgbColorObject(original) && target[key] && typeof target[key] === 'object') {
+                Object.assign(target[key], next);
+            } else {
+                target[key] = next;
+            }
+        });
+        return true;
+    }
+
+    /**
+     * Format a value as a JS object literal (for pasting into Settings.js).
+     * @param {*} value
+     * @param {number} [indent=0]
+     * @returns {string}
+     */
+    static formatJsDataValue(value, indent = 0) {
+        const indentStr = '    '.repeat(indent);
+        if (value === null) return 'null';
+        if (value === undefined) return 'undefined';
+        if (Array.isArray(value)) return JSON.stringify(value);
+        if (typeof value === 'object') {
+            if (
+                typeof value.r === 'number' &&
+                typeof value.g === 'number' &&
+                typeof value.b === 'number'
+            ) {
+                const a = typeof value.a === 'number' ? value.a : 1;
+                return `{ r: ${value.r}, g: ${value.g}, b: ${value.b}, a: ${a} }`;
+            }
+            const entries = Object.entries(value)
+                .filter(([, v]) => v !== undefined)
+                .map(([k, v]) => {
+                    const key = /^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k);
+                    return `${indentStr}    ${key}: ${Utils.formatJsDataValue(v, indent + 1)}`;
+                });
+            if (entries.length === 0) return '{}';
+            return `{\n${entries.join(',\n')}\n${indentStr}}`;
+        }
+        return JSON.stringify(value);
+    }
+}
+
+/**
+ * Spotlight-style search overlay: fuzzy match, layout-agnostic typing, ghost autocomplete.
+ */
+class SearchOverlay {
+    /** US QWERTY characters from physical KeyboardEvent.code (unshifted). */
+    static US_UNSHIFTED = {
+        KeyQ: 'q', KeyW: 'w', KeyE: 'e', KeyR: 'r', KeyT: 't', KeyY: 'y', KeyU: 'u', KeyI: 'i', KeyO: 'o', KeyP: 'p',
+        BracketLeft: '[', BracketRight: ']',
+        KeyA: 'a', KeyS: 's', KeyD: 'd', KeyF: 'f', KeyG: 'g', KeyH: 'h', KeyJ: 'j', KeyK: 'k', KeyL: 'l',
+        Semicolon: ';', Quote: "'",
+        KeyZ: 'z', KeyX: 'x', KeyC: 'c', KeyV: 'v', KeyB: 'b', KeyN: 'n', KeyM: 'm',
+        Comma: ',', Period: '.', Slash: '/',
+        Backquote: '`', Minus: '-', Equal: '=',
+        Digit0: '0', Digit1: '1', Digit2: '2', Digit3: '3', Digit4: '4',
+        Digit5: '5', Digit6: '6', Digit7: '7', Digit8: '8', Digit9: '9',
+        Space: ' ',
+    };
+
+    static US_SHIFTED = {
+        KeyQ: 'Q', KeyW: 'W', KeyE: 'E', KeyR: 'R', KeyT: 'T', KeyY: 'Y', KeyU: 'U', KeyI: 'I', KeyO: 'O', KeyP: 'P',
+        BracketLeft: '{', BracketRight: '}',
+        KeyA: 'A', KeyS: 'S', KeyD: 'D', KeyF: 'F', KeyG: 'G', KeyH: 'H', KeyJ: 'J', KeyK: 'K', KeyL: 'L',
+        Semicolon: ':', Quote: '"',
+        KeyZ: 'Z', KeyX: 'X', KeyC: 'C', KeyV: 'V', KeyB: 'B', KeyN: 'N', KeyM: 'M',
+        Comma: '<', Period: '>', Slash: '?',
+        Backquote: '~', Minus: '_', Equal: '+',
+        Digit0: ')', Digit1: '!', Digit2: '@', Digit3: '#', Digit4: '$',
+        Digit5: '%', Digit6: '^', Digit7: '&', Digit8: '*', Digit9: '(',
+        Space: ' ',
+    };
+
+    /**
+     * Map KeyboardEvent.code (+ shift) to a US-QWERTY character.
+     * Layout-agnostic: OS layout only changes `key` / typed glyph, not `code`.
+     * Live typing already inserts these Latin chars, so no char→layout tables needed.
+     * @param {string} code
+     * @param {boolean} shiftKey
+     * @returns {string|null}
+     */
+    static latinFromCode(code, shiftKey) {
+        const table = shiftKey ? SearchOverlay.US_SHIFTED : SearchOverlay.US_UNSHIFTED;
+        return table[code] !== undefined ? table[code] : null;
+    }
+
+    /**
+     * @param {string} value
+     * @returns {string[]}
+     */
+    static tokens(value) {
+        return String(value)
+            .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+            .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+            .replace(/[_\-.]+/g, ' ')
+            .toLowerCase()
+            .split(/\s+/)
+            .filter(Boolean);
+    }
+
+    /**
+     * @param {string} a
+     * @param {string} b
+     * @returns {number}
+     */
+    static levenshtein(a, b) {
+        if (a === b) return 0;
+        if (!a.length) return b.length;
+        if (!b.length) return a.length;
+        const rows = a.length + 1;
+        const cols = b.length + 1;
+        const prev = new Array(cols);
+        const cur = new Array(cols);
+        for (let j = 0; j < cols; j++) prev[j] = j;
+        for (let i = 1; i < rows; i++) {
+            cur[0] = i;
+            for (let j = 1; j < cols; j++) {
+                const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+                cur[j] = Math.min(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost);
+            }
+            for (let j = 0; j < cols; j++) prev[j] = cur[j];
+        }
+        return prev[cols - 1];
+    }
+
+    /**
+     * Score how well query matches a target string (lower is better; Infinity = no match).
+     * @param {string} query
+     * @param {string} target
+     * @returns {number}
+     */
+    static scoreMatch(query, target) {
+        const q = query.toLowerCase();
+        const t = target.toLowerCase();
+        if (!q || !t) return Infinity;
+        if (t === q) return 0;
+        if (t.startsWith(q)) return 1;
+        if (t.includes(q)) return 2 + t.indexOf(q) / Math.max(t.length, 1);
+
+        const tokenList = SearchOverlay.tokens(target);
+        for (const token of tokenList) {
+            if (token === q) return 1.2;
+            if (token.startsWith(q)) return 1.5;
+            if (token.includes(q)) return 2.5;
+        }
+
+        const maxDist = q.length <= 3 ? 1 : q.length <= 6 ? 2 : 3;
+        let best = Infinity;
+        if (Math.abs(t.length - q.length) <= maxDist) {
+            const d = SearchOverlay.levenshtein(q, t);
+            if (d <= maxDist) best = Math.min(best, 4 + d);
+        }
+        for (const token of tokenList) {
+            if (Math.abs(token.length - q.length) > maxDist) continue;
+            const d = SearchOverlay.levenshtein(q, token);
+            if (d <= maxDist) best = Math.min(best, 4.2 + d);
+        }
+        return best;
+    }
+
+    /**
+     * @param {string} raw
+     * @returns {string[]}
+     */
+    static queryVariants(raw) {
+        const q = String(raw).trim();
+        return q ? [q] : [];
+    }
+
+    /**
+     * @param {DHGui} gui
+     */
+    constructor(gui) {
+        this.gui = gui;
+        this._open = false;
+        this._mounted = false;
+        this._results = [];
+        this._selectedIndex = 0;
+        this._unmountTimer = null;
+
+        const zIndex = gui._searchZIndex != null ? gui._searchZIndex : 2147483000;
+
+        this.$host = document.createElement('div');
+        this.$host.classList.add('dh-gui-search-host');
+        this.$host.style.zIndex = String(zIndex);
+        this._shadow = this.$host.attachShadow({ mode: 'closed' });
+
+        const style = document.createElement('style');
+        style.textContent = "\n            :host {\n                position: fixed;\n                inset: 0;\n                width: 100%;\n                height: 100%;\n                height: 100dvh;\n                z-index: 2147483000;\n                display: block;\n                visibility: hidden;\n                pointer-events: none;\n                -webkit-tap-highlight-color: transparent;\n            }\n\n            :host(._open),\n            :host(._closing) {\n                visibility: visible;\n            }\n\n            :host(._open) {\n                pointer-events: auto;\n            }\n\n            :host(._closing) {\n                pointer-events: none;\n            }\n\n            .backdrop {\n                position: relative;\n                width: 100%;\n                height: 100%;\n                display: flex;\n                align-items: flex-start;\n                justify-content: center;\n                padding:\n                    max(72px, min(18vh, 160px), env(safe-area-inset-top, 0px))\n                    max(16px, env(safe-area-inset-right, 0px))\n                    max(16px, env(safe-area-inset-bottom, 0px))\n                    max(16px, env(safe-area-inset-left, 0px));\n                box-sizing: border-box;\n            }\n\n            .backdrop-scrim {\n                position: absolute;\n                inset: 0;\n                background: rgba(8, 10, 14, 0);\n                backdrop-filter: blur(10px);\n                -webkit-backdrop-filter: blur(10px);\n                transition: background-color 0.22s ease;\n                pointer-events: none;\n            }\n\n            :host(._open) .backdrop-scrim {\n                background: rgba(8, 10, 14, 0.52);\n            }\n\n            :host(._closing) .backdrop-scrim {\n                background: rgba(8, 10, 14, 0);\n            }\n\n            .dialog {\n                position: relative;\n                z-index: 1;\n                width: min(560px, 100%);\n                max-width: 100%;\n                display: flex;\n                flex-direction: column;\n                align-items: stretch;\n                gap: 0;\n                padding: 0;\n                border-radius: 14px;\n                background: rgba(28, 28, 30, 0.92);\n                border: 1px solid rgba(255, 255, 255, 0.1);\n                box-shadow:\n                    0 18px 50px rgba(0, 0, 0, 0.45),\n                    0 0 0 1px rgba(255, 255, 255, 0.04) inset;\n                color: #f5f5f7;\n                transform: translateY(8px) scale(0.98);\n                opacity: 0;\n                transition:\n                    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),\n                    opacity 0.2s ease;\n                box-sizing: border-box;\n                overflow: hidden;\n                will-change: transform, opacity;\n            }\n\n            :host(._open) .dialog {\n                transform: translateY(0) scale(1);\n                opacity: 1;\n            }\n\n            :host(._closing) .dialog {\n                transform: translateY(6px) scale(0.98);\n                opacity: 0;\n            }\n\n            .input-row {\n                display: flex;\n                align-items: center;\n                gap: 12px;\n                min-height: 52px;\n                padding: 14px 18px;\n                box-sizing: border-box;\n            }\n\n            .dialog-icon {\n                flex-shrink: 0;\n                width: 20px;\n                height: 20px;\n                color: rgba(255, 255, 255, 0.45);\n                display: flex;\n                align-items: center;\n                justify-content: center;\n                pointer-events: none;\n            }\n\n            .dialog-icon svg {\n                width: 18px;\n                height: 18px;\n                display: block;\n            }\n\n            .input-wrap {\n                position: relative;\n                flex: 1;\n                min-width: 0;\n                display: flex;\n                align-items: center;\n            }\n\n            .ghost {\n                position: absolute;\n                inset: 0;\n                pointer-events: none;\n                display: flex;\n                align-items: center;\n                white-space: pre;\n                overflow: hidden;\n                font: 400 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n                letter-spacing: -0.01em;\n                color: inherit;\n            }\n\n            .ghost .mirror {\n                opacity: 0;\n            }\n\n            .ghost .suffix {\n                opacity: 0.35;\n            }\n\n            .dialog input {\n                position: relative;\n                z-index: 1;\n                flex: 1;\n                width: 100%;\n                min-width: 0;\n                border: 0;\n                outline: none;\n                background: transparent;\n                color: inherit;\n                /* 16px+ avoids iOS input zoom */\n                font: 400 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n                letter-spacing: -0.01em;\n                padding: 0;\n                margin: 0;\n                -webkit-appearance: none;\n                appearance: none;\n                border-radius: 0;\n            }\n\n            .dialog input::placeholder {\n                color: rgba(255, 255, 255, 0.35);\n            }\n\n            .dialog input::-webkit-search-decoration,\n            .dialog input::-webkit-search-cancel-button {\n                -webkit-appearance: none;\n            }\n\n            .suggestions {\n                list-style: none;\n                margin: 0;\n                padding: 0;\n                border-top: 1px solid transparent;\n                overflow: hidden;\n                height: 0;\n                opacity: 0;\n                box-sizing: border-box;\n                transition:\n                    height 0.22s cubic-bezier(0.22, 1, 0.36, 1),\n                    opacity 0.18s ease,\n                    padding 0.22s ease,\n                    border-color 0.18s ease;\n            }\n\n            .suggestions._visible {\n                padding: 4px 0 8px;\n                border-top-color: rgba(255, 255, 255, 0.08);\n                opacity: 1;\n            }\n\n            .suggestion {\n                display: flex;\n                align-items: center;\n                gap: 12px;\n                min-height: 40px;\n                padding: 8px 18px;\n                margin: 0 6px;\n                border-radius: 8px;\n                cursor: pointer;\n                box-sizing: border-box;\n                font: 400 14px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n                color: rgba(245, 245, 247, 0.88);\n                -webkit-tap-highlight-color: transparent;\n                min-width: 0;\n                overflow: hidden;\n            }\n\n            .suggestion-label {\n                flex: 0 0 auto;\n                max-width: calc(100% - 3.5rem);\n                overflow: hidden;\n                text-overflow: ellipsis;\n                white-space: nowrap;\n            }\n\n            .suggestion-path {\n                flex: 1 1 0%;\n                margin-left: auto;\n                font-size: 12px;\n                opacity: 0.4;\n                white-space: nowrap;\n                overflow: hidden;\n                text-overflow: ellipsis;\n                min-width: 0;\n                text-align: right;\n            }\n\n            .suggestion-badge {\n\n            .suggestion-badge {\n                flex: 0 0 auto;\n                font-size: 10px;\n                font-weight: 600;\n                letter-spacing: 0.04em;\n                text-transform: uppercase;\n                opacity: 0.55;\n                padding: 2px 6px;\n                border-radius: 4px;\n                background: rgba(255, 255, 255, 0.08);\n                color: inherit;\n                white-space: nowrap;\n            }\n\n            .suggestion._folder .suggestion-label {\n                font-weight: 600;\n            }\n\n            :host(._theme-light) .backdrop-scrim {\n                background: rgba(240, 242, 245, 0);\n            }\n\n            :host(._theme-light._open) .backdrop-scrim {\n                background: rgba(240, 242, 245, 0.62);\n            }\n\n            :host(._theme-light._closing) .backdrop-scrim {\n                background: rgba(240, 242, 245, 0);\n            }\n\n            :host(._theme-light) .dialog {\n                background: rgba(255, 255, 255, 0.94);\n                border-color: rgba(0, 0, 0, 0.08);\n                box-shadow:\n                    0 18px 50px rgba(0, 0, 0, 0.18),\n                    0 0 0 1px rgba(255, 255, 255, 0.6) inset;\n                color: #1d1d1f;\n            }\n\n            :host(._theme-light) .dialog-icon {\n                color: rgba(0, 0, 0, 0.35);\n            }\n\n            :host(._theme-light) .dialog input::placeholder {\n                color: rgba(0, 0, 0, 0.3);\n            }\n\n            :host(._theme-light) .suggestions {\n                border-top-color: rgba(0, 0, 0, 0.08);\n            }\n\n            :host(._theme-light) .suggestion {\n                color: rgba(29, 29, 31, 0.88);\n            }\n\n            :host(._theme-light) .suggestion:hover {\n                background: rgba(0, 0, 0, 0.05);\n            }\n\n            :host(._theme-light) .suggestion._selected {\n                background: rgba(0, 0, 0, 0.09);\n                color: #1d1d1f;\n            }\n\n            :host(._theme-light) .suggestion-path {\n                opacity: 0.45;\n            }\n\n            :host(._theme-light) .suggestion-badge {\n                background: rgba(0, 0, 0, 0.06);\n                opacity: 0.6;\n            }\n\n            @media (max-width: 640px) {\n                .input-row {\n                    min-height: 48px;\n                    padding: 12px 14px;\n                    gap: 10px;\n                }\n\n                .dialog {\n                    border-radius: 12px;\n                }\n\n                .dialog-icon,\n                .dialog-icon svg {\n                    width: 16px;\n                    height: 16px;\n                }\n\n                .suggestion {\n                    min-height: 44px;\n                    padding: 10px 14px;\n                    margin: 0 4px;\n                    font-size: 15px;\n                }\n            }\n\n            @media (min-width: 641px) {\n                .dialog input,\n                .ghost {\n                    font-size: 18px;\n                }\n            }\n        ";
+
+        this.$backdrop = document.createElement('div');
+        this.$backdrop.classList.add('backdrop');
+
+        this.$backdropScrim = document.createElement('div');
+        this.$backdropScrim.classList.add('backdrop-scrim');
+        this.$backdrop.appendChild(this.$backdropScrim);
+
+        this.$dialog = document.createElement('div');
+        this.$dialog.classList.add('dialog');
+
+        const inputRow = document.createElement('div');
+        inputRow.classList.add('input-row');
+
+        const icon = document.createElement('div');
+        icon.classList.add('dialog-icon');
+        icon.innerHTML = ICON_SEARCH;
+
+        const inputWrap = document.createElement('div');
+        inputWrap.classList.add('input-wrap');
+
+        this.$ghost = document.createElement('div');
+        this.$ghost.classList.add('ghost');
+        this.$ghost.setAttribute('aria-hidden', 'true');
+
+        this.$input = document.createElement('input');
+        this.$input.type = 'search';
+        this.$input.placeholder = 'Search';
+        this.$input.autocomplete = 'off';
+        this.$input.spellcheck = false;
+        this.$input.setAttribute('aria-label', 'Search');
+        this.$input.setAttribute('aria-autocomplete', 'list');
+
+        this.$suggestions = document.createElement('ul');
+        this.$suggestions.classList.add('suggestions');
+        this.$suggestions.setAttribute('role', 'listbox');
+
+        inputWrap.appendChild(this.$ghost);
+        inputWrap.appendChild(this.$input);
+        inputRow.appendChild(icon);
+        inputRow.appendChild(inputWrap);
+        this.$dialog.appendChild(inputRow);
+        this.$dialog.appendChild(this.$suggestions);
+        this.$backdrop.appendChild(this.$dialog);
+        this._shadow.appendChild(style);
+        this._shadow.appendChild(this.$backdrop);
+
+        this.$backdrop.addEventListener('mousedown', (e) => {
+            if (e.target === this.$backdrop) {
+                e.preventDefault();
+                this.close();
+            }
+        });
+        this.$backdrop.addEventListener('touchstart', (e) => {
+            if (e.target === this.$backdrop) this.close();
+        }, { passive: true });
+
+        this.$dialog.addEventListener('mousedown', (e) => {
+            e.stopPropagation();
+        });
+
+        this.$input.addEventListener('input', () => {
+            this._updateResults();
+        });
+
+        // Force US-QWERTY characters from physical keys (works on any OS layout).
+        this.$input.addEventListener('keydown', (e) => {
+            if (!this._open || e.isComposing) return;
+            if (e.ctrlKey || e.metaKey || e.altKey) return;
+            const latin = SearchOverlay.latinFromCode(e.code, e.shiftKey);
+            if (latin == null) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const input = this.$input;
+            const start = input.selectionStart ?? input.value.length;
+            const end = input.selectionEnd ?? input.value.length;
+            input.value = input.value.slice(0, start) + latin + input.value.slice(end);
+            const caret = start + latin.length;
+            input.setSelectionRange(caret, caret);
+            this._updateResults();
+        });
+
+        this.$suggestions.addEventListener('mousedown', (e) => {
+            const item = e.target.closest('.suggestion');
+            if (!item) return;
+            e.preventDefault();
+            const index = Number(item.dataset.index);
+            const entry = this._results[index];
+            if (entry) this._goTo(entry);
+        });
+
+        this._onKeyDown = (e) => {
+            if (!this._open) return;
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                this.close();
+                return;
+            }
+            if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!this._results.length) return;
+                const len = this._results.length;
+                this._selectedIndex = (this._selectedIndex - 1 + len) % len;
+                this._renderSuggestions();
+                return;
+            }
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!this._results.length) return;
+                const len = this._results.length;
+                this._selectedIndex = (this._selectedIndex + 1) % len;
+                this._renderSuggestions();
+                return;
+            }
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                e.stopPropagation();
+                if (this._results.length) {
+                    const entry = this._results[this._selectedIndex] || this._results[0];
+                    if (entry) this._goTo(entry);
+                } else {
+                    this.close();
+                }
+            }
+        };
+
+        this._onViewportChange = () => {
+            this._syncViewport();
+        };
+    }
+
+    _mount() {
+        if (this._mounted) return;
+        if (this._unmountTimer) {
+            clearTimeout(this._unmountTimer);
+            this._unmountTimer = null;
+        }
+        this.gui.shadowRoot.appendChild(this.$host);
+        this._mounted = true;
+    }
+
+    _unmount() {
+        if (!this._mounted || this._open) return;
+        if (this.$host.parentNode) {
+            this.$host.parentNode.removeChild(this.$host);
+        }
+        this._mounted = false;
+    }
+
+    _syncViewport() {
+        if (!this.$host) return;
+        const vv = window.visualViewport;
+        if (!vv || !this._open) {
+            this.$host.style.top = '';
+            this.$host.style.left = '';
+            this.$host.style.width = '';
+            this.$host.style.height = '';
+            return;
+        }
+        this.$host.style.top = vv.offsetTop + 'px';
+        this.$host.style.left = vv.offsetLeft + 'px';
+        this.$host.style.width = vv.width + 'px';
+        this.$host.style.height = vv.height + 'px';
+    }
+
+    _escapeHtml(text) {
+        return String(text)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    _collectSearchItems() {
+        const skip = { text: true, image: true, canvas: true };
+        const out = [];
+        const walk = (node) => {
+            if (!node) return;
+            if (Array.isArray(node.controllers)) {
+                for (const controller of node.controllers) {
+                    if (!controller || skip[controller._type]) continue;
+                    if (controller._name == null || controller._name === '') continue;
+                    out.push({ kind: 'controller', item: controller });
+                }
+            }
+            if (Array.isArray(node.folders)) {
+                for (const folder of node.folders) {
+                    if (folder && folder._name != null && folder._name !== '') {
+                        out.push({ kind: 'folder', item: folder });
+                    }
+                    walk(folder);
+                }
+            }
+        };
+        walk(this.gui);
+        return out;
+    }
+
+    _getCompletion() {
+        const typed = this.$input ? this.$input.value : '';
+        if (!typed || !this._results.length) {
+            return { typed, suffix: '' };
+        }
+        const entry = this._results[this._selectedIndex] || this._results[0];
+        const target = entry.item;
+        const lowerTyped = typed.toLowerCase();
+
+        const tryPrefix = (text) => {
+            if (!text) return '';
+            const lower = text.toLowerCase();
+            if (lower.startsWith(lowerTyped)) return text.slice(typed.length);
+            const parts = String(text)
+                .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+                .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+                .replace(/[_\-.]+/g, ' ')
+                .split(/\s+/)
+                .filter(Boolean);
+            for (const part of parts) {
+                if (part.toLowerCase().startsWith(lowerTyped)) {
+                    return part.slice(typed.length);
+                }
+            }
+            return '';
+        };
+
+        const name = target._name != null ? String(target._name) : '';
+        const nameSuffix = tryPrefix(name);
+        if (nameSuffix) return { typed, suffix: nameSuffix };
+
+        if (entry.kind === 'controller') {
+            const key = target._propertyKey != null ? String(target._propertyKey) : '';
+            const keySuffix = tryPrefix(key);
+            if (keySuffix) return { typed, suffix: keySuffix };
+        }
+
+        return { typed, suffix: '' };
+    }
+
+    _updateResults() {
+        const raw = this.$input ? this.$input.value : '';
+        const variants = SearchOverlay.queryVariants(raw);
+        if (!variants.length) {
+            this._results = [];
+            this._selectedIndex = 0;
+            this._renderSuggestions();
+            return;
+        }
+
+        const scored = [];
+        for (const entry of this._collectSearchItems()) {
+            const { kind, item } = entry;
+            const texts = [];
+            if (item._name) {
+                texts.push(String(item._name));
+                for (const token of SearchOverlay.tokens(item._name)) texts.push(token);
+            }
+            if (kind === 'controller' && item._propertyKey) {
+                texts.push(String(item._propertyKey));
+                for (const token of SearchOverlay.tokens(item._propertyKey)) texts.push(token);
+            }
+            let best = Infinity;
+            for (const variant of variants) {
+                for (const text of texts) {
+                    const score = SearchOverlay.scoreMatch(variant, text);
+                    if (score < best) best = score;
+                }
+            }
+            if (best !== Infinity) {
+                // Prefer folders slightly when the score ties with a controller.
+                scored.push({ kind, item, score: kind === 'folder' ? best - 0.05 : best });
+            }
+        }
+
+        scored.sort((a, b) => {
+            if (a.score !== b.score) return a.score - b.score;
+            if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+            const an = String(a.item._name || '');
+            const bn = String(b.item._name || '');
+            return an.localeCompare(bn);
+        });
+
+        this._results = scored.slice(0, 5);
+        this._selectedIndex = 0;
+        this._renderSuggestions();
+    }
+
+    /**
+     * Structural path, e.g. World/Environment or World/Environment/environmentIndex
+     * @param {{ kind: string, item: Controller|Folder }} entry
+     * @returns {string}
+     */
+    _entryPath(entry) {
+        const parts = [];
+        let node = entry.kind === 'folder' ? entry.item.parent : entry.item.parent;
+        while (node) {
+            if (node instanceof Folder && node._name) {
+                parts.unshift(String(node._name));
+            }
+            node = node.parent;
+        }
+        if (entry.kind === 'folder') {
+            if (entry.item._name) parts.push(String(entry.item._name));
+        } else {
+            const leaf = entry.item._propertyKey != null && entry.item._propertyKey !== ''
+                ? String(entry.item._propertyKey)
+                : (entry.item._name != null ? String(entry.item._name) : '');
+            if (leaf) parts.push(leaf);
+        }
+        return parts.join('/');
+    }
+
+    _renderSuggestions() {
+        if (!this.$suggestions || !this.$ghost) return;
+
+        const { typed, suffix } = this._getCompletion();
+        if (suffix) {
+            this.$ghost.innerHTML =
+                `<span class="mirror">${this._escapeHtml(typed)}</span>` +
+                `<span class="suffix">${this._escapeHtml(suffix)}</span>`;
+        } else {
+            this.$ghost.innerHTML = '';
+        }
+
+        const el = this.$suggestions;
+        const fromH = el.getBoundingClientRect().height;
+
+        el.innerHTML = '';
+        this._results.forEach((entry, index) => {
+            const li = document.createElement('li');
+            li.classList.add('suggestion');
+            if (entry.kind === 'folder') li.classList.add('_folder');
+            if (index === this._selectedIndex) li.classList.add('_selected');
+            li.dataset.index = String(index);
+            li.setAttribute('role', 'option');
+            li.setAttribute('aria-selected', index === this._selectedIndex ? 'true' : 'false');
+
+            const label = document.createElement('span');
+            label.classList.add('suggestion-label');
+            label.textContent = entry.item._name || '';
+            li.appendChild(label);
+
+            if (entry.kind === 'folder') {
+                const badge = document.createElement('span');
+                badge.classList.add('suggestion-badge');
+                badge.textContent = 'Folder';
+                li.appendChild(badge);
+            }
+
+            const path = this._entryPath(entry);
+            const name = entry.item._name || '';
+            if (path && path !== name) {
+                const pathEl = document.createElement('span');
+                pathEl.classList.add('suggestion-path');
+                pathEl.textContent = path;
+                pathEl.title = path;
+                li.appendChild(pathEl);
+            }
+
+            el.appendChild(li);
+        });
+
+        const has = this._results.length > 0;
+        el.classList.toggle('_visible', has);
+
+        el.style.transition = 'none';
+        el.style.height = 'auto';
+        const toH = has ? el.scrollHeight : 0;
+        el.style.height = fromH + 'px';
+        void el.offsetHeight;
+        el.style.transition = '';
+        el.style.height = toH + 'px';
+    }
+
+    _scrollTargetToCenter(target) {
+        const el = target && (target.$title || target.$el);
+        const scroller = this.gui.$children;
+        if (!el || !scroller || !scroller.contains(el)) return;
+
+        const elRect = el.getBoundingClientRect();
+        const scrollerRect = scroller.getBoundingClientRect();
+        const elTop = elRect.top - scrollerRect.top + scroller.scrollTop;
+        const targetTop = elTop + el.offsetHeight * 0.5 - scroller.clientHeight * 0.5;
+        const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        scroller.scrollTo({
+            top: Math.max(0, Math.min(maxScroll, targetTop)),
+            behavior: 'smooth',
+        });
+    }
+
+    _goTo(entry) {
+        this.close();
+        if (!entry || !entry.item) return;
+
+        const target = entry.item;
+        let needsExpandWait = false;
+
+        // Expand ancestors (and the folder itself when selecting a folder).
+        let node = entry.kind === 'folder' ? target : target.parent;
+        while (node) {
+            if (node instanceof Folder) {
+                if (node._closed) needsExpandWait = true;
+                if (typeof node.expand === 'function') node.expand();
+                else if (typeof node.open === 'function') node.open();
+            } else if (typeof node.expand === 'function') {
+                if (node._closed) needsExpandWait = true;
+                node.expand();
+            } else if (typeof node.open === 'function') {
+                node.open();
+            }
+            node = node.parent;
+        }
+
+        const delay = needsExpandWait ? Effects.SLIDE_DURATION_MS + 30 : 40;
+        requestAnimationFrame(() => {
+            setTimeout(() => {
+                if (!target.$el) return;
+                this._scrollTargetToCenter(target);
+                if (typeof target.highlight === 'function') target.highlight();
+            }, delay);
+        });
+    }
+
+    open() {
+        this._mount();
+
+        if (this.gui._theme === 'light') {
+            this.$host.classList.add('_theme-light');
+        } else {
+            this.$host.classList.remove('_theme-light');
+        }
+
+        this._open = true;
+        this._results = [];
+        this._selectedIndex = 0;
+        this.$input.value = '';
+        if (this.$ghost) this.$ghost.innerHTML = '';
+        if (this.$suggestions) {
+            this.$suggestions.innerHTML = '';
+            this.$suggestions.classList.remove('_visible');
+            this.$suggestions.style.height = '0px';
+        }
+
+        document.addEventListener('keydown', this._onKeyDown, true);
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', this._onViewportChange);
+            window.visualViewport.addEventListener('scroll', this._onViewportChange);
+        }
+        this._syncViewport();
+
+        this.$host.classList.remove('_open', '_closing');
+        void this.$host.offsetWidth;
+        requestAnimationFrame(() => {
+            this.$host.classList.add('_open');
+            this.$input.focus({ preventScroll: true });
+            this._syncViewport();
+        });
+    }
+
+    close() {
+        if (!this._open) return;
+        this._open = false;
+        this.$host.classList.remove('_open');
+        this.$host.classList.add('_closing');
+        document.removeEventListener('keydown', this._onKeyDown, true);
+        if (window.visualViewport) {
+            window.visualViewport.removeEventListener('resize', this._onViewportChange);
+            window.visualViewport.removeEventListener('scroll', this._onViewportChange);
+        }
+        this._syncViewport();
+        this.$input.blur();
+
+        // Drop from the DOM after exit animation.
+        if (this._unmountTimer) clearTimeout(this._unmountTimer);
+        this._unmountTimer = setTimeout(() => {
+            this._unmountTimer = null;
+            this.$host.classList.remove('_closing');
+            this._unmount();
+        }, 260);
+    }
+
+    destroy() {
+        this.close();
+        if (this._unmountTimer) {
+            clearTimeout(this._unmountTimer);
+            this._unmountTimer = null;
+        }
+        this._unmount();
+    }
 }
 
 // --- Controller ---
@@ -283,6 +1128,7 @@ class Controller {
         this._onChange = null;
         this._min = undefined;
         this._max = undefined;
+        this._propertyKey = null;
 
         this.$el = document.createElement('div');
         this.$el.classList.add('controller');
@@ -388,6 +1234,37 @@ class Controller {
         if (this._onChange) {
             this._onChange.call(this, this._value);
         }
+    }
+
+    /**
+     * Gets or sets the bound property key used by search (e.g. mapWidthAndHeight)
+     * @param {string} [key]
+     * @returns {string|Controller|undefined}
+     */
+    propertyKey(key) {
+        if (key !== undefined) {
+            this._propertyKey = key == null ? null : String(key);
+            return this;
+        }
+        return this._propertyKey;
+    }
+
+    /**
+     * Briefly flashes a highlight around the controller (3 pulses)
+     * @returns {Controller}
+     */
+    highlight() {
+        if (!this.$el) return this;
+        this.$el.classList.remove('_highlight');
+        // Retrigger animation
+        void this.$el.offsetWidth;
+        this.$el.classList.add('_highlight');
+        if (this._highlightTimer) clearTimeout(this._highlightTimer);
+        this._highlightTimer = setTimeout(() => {
+            this.$el.classList.remove('_highlight');
+            this._highlightTimer = null;
+        }, 1500);
+        return this;
     }
 
     /**
@@ -569,7 +1446,7 @@ class IntController extends Controller {
             e.stopPropagation();
             isDragging = true;
             hasMoved = false;
-            const { x: clientX } = getPointerClient(e);
+            const { x: clientX } = Utils.getPointerClient(e);
             startX = clientX;
             startValue = this._value;
 
@@ -617,7 +1494,7 @@ class IntController extends Controller {
 
             hasMoved = true;
 
-            const { x: clientX } = getPointerClient(e);
+            const { x: clientX } = Utils.getPointerClient(e);
             const rect = this.$sliderTrack.getBoundingClientRect();
             const clickX = clientX - rect.left;
             const trackWidth = rect.width;
@@ -814,7 +1691,7 @@ class FloatController extends Controller {
             e.stopPropagation();
             isDragging = true;
             hasMoved = false;
-            const { x: clientX } = getPointerClient(e);
+            const { x: clientX } = Utils.getPointerClient(e);
             startX = clientX;
             startValue = this._value;
 
@@ -860,7 +1737,7 @@ class FloatController extends Controller {
         const drag = (e) => {
             if (!isDragging) return;
 
-            const { x: clientX } = getPointerClient(e);
+            const { x: clientX } = Utils.getPointerClient(e);
             const deltaX = clientX - startX;
 
             if (Math.abs(deltaX) > dragThreshold) {
@@ -1016,7 +1893,7 @@ class ColorController extends Controller {
     }
 
     _hexToColor(value) {
-        return colorToHex(value);
+        return Utils.colorToHex(value);
     }
 
     updateDisplay() {
@@ -1276,188 +2153,6 @@ class CanvasController extends Controller {
     }
 }
 
-const FOLDER_COPY_ICON_SVG =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true" shape-rendering="geometricPrecision"><path d="M5.5 2A1.5 1.5 0 0 0 4 3.5V4h-.5A1.5 1.5 0 0 0 2 5.5v7A1.5 1.5 0 0 0 3.5 14h7a1.5 1.5 0 0 0 1.5-1.5V12h.5A1.5 1.5 0 0 0 14 10.5v-7A1.5 1.5 0 0 0 12.5 2h-7zM5 3.5a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5H12V5.5A1.5 1.5 0 0 0 10.5 4H5v-.5zM3.5 5h7a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5h-7a.5.5 0 0 1-.5-.5v-7a.5.5 0 0 1 .5-.5z"/></svg>';
-
-/**
- * @param {*} value
- * @returns {boolean}
- */
-function isHexColorString(value) {
-    return typeof value === 'string' && (
-        /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value) ||
-        /^0x[0-9a-f]{6}$/i.test(value)
-    );
-}
-
-/**
- * Plain { r, g, b } or { r, g, b, a } color object (channels 0–1 or 0–255).
- * @param {*} value
- * @returns {boolean}
- */
-function isRgbColorObject(value) {
-    return !!value &&
-        typeof value === 'object' &&
-        !Array.isArray(value) &&
-        value.constructor === Object &&
-        typeof value.r === 'number' &&
-        typeof value.g === 'number' &&
-        typeof value.b === 'number';
-}
-
-/**
- * Packed 0xRRGGBB integer whose property name suggests a color.
- * @param {*} value
- * @param {string} [key]
- * @returns {boolean}
- */
-function isPackedColorNumber(value, key) {
-    return typeof value === 'number' &&
-        Number.isInteger(value) &&
-        value >= 0 &&
-        value <= 0xffffff &&
-        typeof key === 'string' &&
-        /color/i.test(key);
-}
-
-/**
- * @param {*} value
- * @param {string} [key]
- * @returns {boolean}
- */
-function isColorValue(value, key) {
-    return isHexColorString(value) || isRgbColorObject(value) || isPackedColorNumber(value, key);
-}
-
-/**
- * Convert supported color formats to `#rrggbb` for the color input.
- * @param {*} value
- * @returns {string}
- */
-function colorToHex(value) {
-    if (typeof value === 'number' && Number.isFinite(value)) {
-        return '#' + (value & 0xffffff).toString(16).padStart(6, '0');
-    }
-    if (isRgbColorObject(value)) {
-        const isUnit = value.r <= 1 && value.g <= 1 && value.b <= 1;
-        const to8 = (c) => Math.round(Math.max(0, Math.min(255, isUnit ? c * 255 : c)));
-        return '#' + [to8(value.r), to8(value.g), to8(value.b)]
-            .map((n) => n.toString(16).padStart(2, '0'))
-            .join('');
-    }
-    if (typeof value === 'string') {
-        const trimmed = value.trim();
-        if (trimmed.startsWith('#')) {
-            if (/^#[0-9a-f]{3}$/i.test(trimmed)) {
-                return '#' + trimmed.slice(1).split('').map((c) => c + c).join('');
-            }
-            return trimmed;
-        }
-        if (trimmed.startsWith('0x') || trimmed.startsWith('0X')) {
-            return '#' + trimmed.slice(2).padStart(6, '0');
-        }
-        if (/^[0-9a-f]{6}$/i.test(trimmed)) return '#' + trimmed;
-        if (/^[0-9a-f]{3}$/i.test(trimmed)) {
-            return '#' + trimmed.split('').map((c) => c + c).join('');
-        }
-    }
-    return '#ffffff';
-}
-
-/**
- * Convert `#rrggbb` back to the original color format used by the bound object.
- * @param {string} hex
- * @param {*} original
- * @returns {*}
- */
-function hexToColorValue(hex, original) {
-    const cleaned = String(hex).replace(/^#/, '').toLowerCase().padStart(6, '0').slice(-6);
-    const packed = parseInt(cleaned, 16);
-
-    if (typeof original === 'number') {
-        return packed;
-    }
-
-    if (isRgbColorObject(original)) {
-        const isUnit = original.r <= 1 && original.g <= 1 && original.b <= 1;
-        const r8 = parseInt(cleaned.slice(0, 2), 16);
-        const g8 = parseInt(cleaned.slice(2, 4), 16);
-        const b8 = parseInt(cleaned.slice(4, 6), 16);
-        const next = {
-            r: isUnit ? r8 / 255 : r8,
-            g: isUnit ? g8 / 255 : g8,
-            b: isUnit ? b8 / 255 : b8,
-        };
-        if (typeof original.a === 'number') {
-            next.a = original.a;
-        }
-        return next;
-    }
-
-    if (typeof original === 'string' && /^0x/i.test(original)) {
-        return '0x' + cleaned;
-    }
-
-    return '#' + cleaned;
-}
-
-/**
- * Create a color controller when the value looks like a color; bind write-back in original format.
- * @param {Folder|DHGui} parentFolder
- * @param {Object} target
- * @param {string} key
- * @param {*} value
- * @returns {boolean} true if a color controller was created
- */
-function tryCreateColorController(parentFolder, target, key, value) {
-    if (!isColorValue(value, key)) return false;
-
-    const original = value;
-    const controller = parentFolder.color(key, colorToHex(value));
-    controller.onChange((hex) => {
-        const next = hexToColorValue(hex, original);
-        if (isRgbColorObject(original) && target[key] && typeof target[key] === 'object') {
-            Object.assign(target[key], next);
-        } else {
-            target[key] = next;
-        }
-    });
-    return true;
-}
-
-/**
- * Format a value as a JS object literal (for pasting into Settings.js).
- * @param {*} value
- * @param {number} [indent=0]
- * @returns {string}
- */
-function formatJsDataValue(value, indent = 0) {
-    const indentStr = '    '.repeat(indent);
-    if (value === null) return 'null';
-    if (value === undefined) return 'undefined';
-    if (Array.isArray(value)) return JSON.stringify(value);
-    if (typeof value === 'object') {
-        if (
-            typeof value.r === 'number' &&
-            typeof value.g === 'number' &&
-            typeof value.b === 'number'
-        ) {
-            const a = typeof value.a === 'number' ? value.a : 1;
-            return `{ r: ${value.r}, g: ${value.g}, b: ${value.b}, a: ${a} }`;
-        }
-        const entries = Object.entries(value)
-            .filter(([, v]) => v !== undefined)
-            .map(([k, v]) => {
-                const key = /^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k);
-                return `${indentStr}    ${key}: ${formatJsDataValue(v, indent + 1)}`;
-            });
-        if (entries.length === 0) return '{}';
-        return `{\n${entries.join(',\n')}\n${indentStr}}`;
-    }
-    return JSON.stringify(value);
-}
-
-// --- Folder ---
 class Folder {
     /**
      * @param {Folder|DHGui} parent
@@ -1501,7 +2196,7 @@ class Folder {
         this.$copyBtn.classList.add('folder-copy');
         this.$copyBtn.title = 'Copy folder data';
         this.$copyBtn.setAttribute('aria-label', 'Copy folder data');
-        this.$copyBtn.innerHTML = FOLDER_COPY_ICON_SVG;
+        this.$copyBtn.innerHTML = ICON_FOLDER_COPY;
         this.$copyBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -1627,7 +2322,7 @@ class Folder {
      */
     copyData() {
         const data = this.getDataObject();
-        const text = formatJsDataValue(data);
+        const text = Utils.formatJsDataValue(data);
         const done = () => {
             this.$copyBtn.classList.add('_copied');
             this.$copyBtn.title = 'Copied!';
@@ -1768,10 +2463,10 @@ class Folder {
         this._closed = !this._closed;
         if (this._closed) {
             this.$el.classList.add('_closed');
-            slideUp(this.$children);
+            Effects.slideUp(this.$children);
         } else {
             this.$el.classList.remove('_closed');
-            slideDown(this.$children, () => {
+            Effects.slideDown(this.$children, () => {
                 if (this.root && this.root.constrainToViewport) {
                     this.root.constrainToViewport();
                 }
@@ -1787,7 +2482,7 @@ class Folder {
         if (this._closed) {
             this._closed = false;
             this.$el.classList.remove('_closed');
-            slideDown(this.$children, () => {
+            Effects.slideDown(this.$children, () => {
                 if (this.root && this.root.constrainToViewport) {
                     this.root.constrainToViewport();
                 }
@@ -1804,7 +2499,7 @@ class Folder {
         if (!this._closed) {
             this._closed = true;
             this.$el.classList.add('_closed');
-            slideUp(this.$children);
+            Effects.slideUp(this.$children);
         }
         return this;
     }
@@ -1844,7 +2539,7 @@ class Folder {
     expandAll() {
         this._closed = false;
         this.$el.classList.remove('_closed');
-        slideDown(this.$children, () => {
+        Effects.slideDown(this.$children, () => {
             if (this.root && this.root.constrainToViewport) {
                 this.root.constrainToViewport();
             }
@@ -1858,8 +2553,26 @@ class Folder {
     collapseAll() {
         this._closed = true;
         this.$el.classList.add('_closed');
-        slideUp(this.$children);
+        Effects.slideUp(this.$children);
         this.folders.forEach(folder => folder.collapseAll());
+    }
+
+    /**
+     * Briefly flashes a highlight on the folder title (3 pulses)
+     * @returns {Folder}
+     */
+    highlight() {
+        const el = this.$title || this.$el;
+        if (!el) return this;
+        el.classList.remove('_highlight');
+        void el.offsetWidth;
+        el.classList.add('_highlight');
+        if (this._highlightTimer) clearTimeout(this._highlightTimer);
+        this._highlightTimer = setTimeout(() => {
+            el.classList.remove('_highlight');
+            this._highlightTimer = null;
+        }, 1500);
+        return this;
     }
 
     /**
@@ -2013,7 +2726,7 @@ class Folder {
                     parentFolder.button(key, () => {
                         value.call(target);
                     });
-                } else if (tryCreateColorController(parentFolder, target, key, value)) {
+                } else if (Utils.tryCreateColorController(parentFolder, target, key, value)) {
                     // Color: hex string, packed int, or { r, g, b[, a] }
                 } else if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
                     // Check if it's a plain object (not Date, RegExp, etc.)
@@ -2057,12 +2770,14 @@ class Folder {
 
                     if (isInteger) {
                         const controller = parentFolder.int(key, value, min, max);
+                        controller.propertyKey(key);
                         // Bind to object property
                         controller.onChange((newValue) => {
                             target[key] = newValue;
                         });
                     } else {
                         const controller = parentFolder.float(key, value, min, max);
+                        controller.propertyKey(key);
                         // Bind to object property
                         controller.onChange((newValue) => {
                             target[key] = newValue;
@@ -2070,6 +2785,7 @@ class Folder {
                     }
                 } else if (typeof value === 'boolean') {
                     const controller = parentFolder.checkbox(key, value);
+                    controller.propertyKey(key);
                     // Bind to object property
                     controller.onChange((newValue) => {
                         target[key] = newValue;
@@ -2080,6 +2796,7 @@ class Folder {
                 } else if (Array.isArray(value)) {
                     // Create select controller for arrays
                     const controller = parentFolder.select(key, value);
+                    controller.propertyKey(key);
                     // Bind to object property
                     controller.onChange((newValue) => {
                         target[key] = newValue;
@@ -2096,17 +2813,27 @@ class Folder {
 }
 
 // --- DHGui ---
+
 class DHGui {
     /**
      * Creates a new DHGui panel instance
      * @param {string} title - Panel title (default: 'DHGui')
      * @param {HTMLElement} container - Container element to append panel to (default: document.body)
-     * @param {number} width - Initial panel width in pixels (default: 280)
+     * @param {Object} [options] - Panel options
+     * @param {number} [options.width=280] - Initial panel width in pixels
+     * @param {boolean} [options.allowSearch=true] - Show search icon in the title bar
+     * @param {number} [options.searchZIndex=2147483000] - z-index of the search overlay host
      */
-    constructor(title = 'DHGui', container = document.body, width = 280) {
+    constructor(title = 'DHGui', container = document.body, options = {}) {
+        if (typeof options === 'number') {
+            options = { width: options };
+        }
         this._title = title;
         this._container = container;
-        this._width = width;
+        this._width = options.width !== undefined ? options.width : 280;
+        this._allowSearch = options.allowSearch !== false;
+        this._searchZIndex = options.searchZIndex !== undefined ? options.searchZIndex : 2147483000;
+        this._search = null;
         this._hidden = false;
         this._closed = false;
         this._theme = 'dark'; // 'dark' or 'light'
@@ -2131,6 +2858,9 @@ class DHGui {
 
         this.$title = document.createElement('div');
         this.$title.classList.add('title');
+        if (this._allowSearch) {
+            this.$title.classList.add('_has-search');
+        }
 
         // Create triangle icon
         this.$triangle = document.createElement('div');
@@ -2143,10 +2873,26 @@ class DHGui {
         titleTextSpan.classList.add('title-text');
         this.$title.appendChild(titleTextSpan);
 
+        // Optional search button
+        if (this._allowSearch) {
+            this.$searchToggle = document.createElement('div');
+            this.$searchToggle.classList.add('title-icon', 'search-toggle');
+            this.$searchToggle.title = 'Search';
+            this.$searchToggle.innerHTML = ICON_SEARCH;
+            this.$searchToggle.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.openSearch();
+            });
+            this.$title.appendChild(this.$searchToggle);
+        } else {
+            this.$searchToggle = null;
+        }
+
         // Create theme toggle button
         this.$themeToggle = document.createElement('div');
-        this.$themeToggle.classList.add('theme-toggle');
+        this.$themeToggle.classList.add('title-icon', 'theme-toggle');
         this.$themeToggle.title = 'Switch to light theme';
+        this.$themeToggle.innerHTML = ICON_THEME;
         this.$themeToggle.addEventListener('click', (e) => {
             e.stopPropagation();
             this.toggleTheme();
@@ -2184,9 +2930,9 @@ class DHGui {
         this._setupTouchAndWheelGuards();
 
         // Set initial width for wrapper (clamped for narrow viewports)
-        // Compact: half the viewport, but never below DHGUI_MIN_WIDTH.
+        // Compact: half the viewport, but never below Utils.MIN_WIDTH.
         const initialWidth = this._isCompactViewport()
-            ? Math.max(DHGUI_MIN_WIDTH, window.innerWidth * 0.5)
+            ? Math.max(Utils.MIN_WIDTH, window.innerWidth * 0.5)
             : this._width;
         this._width = this._clampWidthValue(initialWidth);
         this.$wrapper.style.width = this._width + 'px';
@@ -2342,7 +3088,7 @@ class DHGui {
 
     /** @returns {boolean} */
     _isCompactViewport() {
-        return window.innerWidth <= DHGUI_COMPACT_MAX_WIDTH;
+        return window.innerWidth <= Utils.COMPACT_MAX_WIDTH;
     }
 
     /**
@@ -2351,7 +3097,7 @@ class DHGui {
      */
     _clampWidthValue(width) {
         const margin = this._isCompactViewport() ? 8 : 20;
-        const minWidth = DHGUI_MIN_WIDTH;
+        const minWidth = Utils.MIN_WIDTH;
         const maxWidth = Math.min(960, Math.max(minWidth, window.innerWidth - margin * 2));
         return Math.max(minWidth, Math.min(Number(width) || minWidth, maxWidth));
     }
@@ -2429,7 +3175,24 @@ class DHGui {
                 top: 20px;
                 right: 20px;
                 width: auto;
-                min-width: ${DHGUI_MIN_WIDTH}px;
+                z-index: 10000;
+                display: block;
+                overflow: visible;
+                touch-action: none;
+                -webkit-tap-highlight-color: transparent;
+            }
+
+            /* Ease position - smooth transition for top/right when visible */
+            :host(._visible._ease-position) {
+                transition: top 0.15s ease-out, right 0.15s ease-out;
+            }
+
+            /* Wrapper for content — panel chrome lives here so search overlay can use viewport-fixed positioning */
+            .wrapper {
+                position: relative;
+                display: flex;
+                flex-direction: column;
+                min-width: ${Utils.MIN_WIDTH}px;
                 max-width: min(960px, calc(100vw - 40px));
                 max-height: min(90vh, calc(100dvh - 40px));
                 background-color: rgba(31, 31, 31, 0.75);
@@ -2443,12 +3206,7 @@ class DHGui {
                 font-size: 12px;
                 user-select: none;
                 -webkit-user-select: none;
-                z-index: 10000;
-                display: flex;
-                flex-direction: column;
                 overflow: hidden;
-                touch-action: none;
-                -webkit-tap-highlight-color: transparent;
                 overscroll-behavior: none;
                 transition: background-color 0.35s ease-out, border-color 0.35s ease-out, box-shadow 0.35s ease-out, color 0.35s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
                 opacity: 0;
@@ -2456,31 +3214,10 @@ class DHGui {
                 transform: scale(0.99);
             }
 
-            /* Visible panel - opacity transition and pointer-events */
-            :host(._visible) {
+            :host(._visible) .wrapper {
                 opacity: 1;
                 pointer-events: auto;
-                transition: background-color 0.35s ease-out, border-color 0.35s ease-out, box-shadow 0.35s ease-out, color 0.35s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
                 transform: scale(1);
-            }
-
-            /* Ease position - smooth transition for top/right when visible */
-            :host(._visible._ease-position) {
-                transition: background-color 0.35s ease-out, border-color 0.35s ease-out, box-shadow 0.35s ease-out, color 0.35s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out, top 0.15s ease-out, right 0.15s ease-out;
-            }
-
-            /* Wrapper for content */
-            .wrapper {
-                position: relative;
-                flex: 1;
-                overflow: hidden;
-                display: flex;
-                flex-direction: column;
-                min-width: ${DHGUI_MIN_WIDTH}px;
-                max-width: min(960px, calc(100vw - 40px));
-                transition: opacity 0.15s ease-out;
-                opacity: 1;
-                /* will-change: opacity; */
             }
 
             /* Disable pointer events on wrapper content when resizing, dragging, or scrolling */
@@ -2561,39 +3298,50 @@ class DHGui {
                 min-width: 0;
                 text-align: center;
                 padding-left: 24px;
-                padding-right: 24px;
+                padding-right: 28px;
+            }
+
+            .title._has-search .title-text {
+                padding-right: 52px;
+            }
+
+            .title-icon {
+                position: absolute;
+                top: 50%;
+                transform: translateY(-50%);
+                width: 22px;
+                height: 22px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                color: rgba(255, 255, 255, 0.45);
+                cursor: pointer;
+                border-radius: 4px;
+                transition: color 0.2s ease, background-color 0.2s ease;
+                -webkit-tap-highlight-color: transparent;
+            }
+
+            .title-icon svg {
+                display: block;
+                pointer-events: none;
+            }
+
+            .title-icon:hover {
+                color: rgba(255, 255, 255, 0.85);
+                background-color: rgba(255, 255, 255, 0.08);
+            }
+
+            .title-icon:active {
+                color: #fff;
+                background-color: rgba(255, 255, 255, 0.14);
             }
 
             .theme-toggle {
-                position: absolute;
-                right: 12px;
-                top: 50%;
-                transform: translateY(-50%);
-                width: 10px;
-                height: 10px;
-                border-radius: 50%;
-                background-color: rgba(255, 255, 255, 0.3);
-                cursor: pointer;
-                transition: background-color 0.2s ease;
+                right: 8px;
             }
 
-            .theme-toggle::before {
-                content: '';
-                position: absolute;
-                top: 50%;
-                left: 50%;
-                transform: translate(-50%, -50%);
-                width: 28px;
-                height: 28px;
-                border-radius: 50%;
-            }
-
-            .theme-toggle:hover {
-                background-color: rgba(255, 255, 255, 0.5);
-            }
-
-            .theme-toggle:active {
-                background-color: rgba(255, 255, 255, 0.7);
+            .search-toggle {
+                right: 32px;
             }
 
             .title:active {
@@ -2650,6 +3398,25 @@ class DHGui {
                 background-color: transparent;
                 transition: background-color 0.35s ease;
                 /* will-change: background-color; */
+            }
+
+            .controller._highlight,
+            .folder-title._highlight {
+                animation: dhgui-controller-highlight 0.5s ease-in-out 3;
+                border-radius: 4px;
+                z-index: 1;
+                position: relative;
+            }
+
+            @keyframes dhgui-controller-highlight {
+                0%, 100% {
+                    background-color: transparent;
+                    box-shadow: inset 0 0 0 0 transparent;
+                }
+                50% {
+                    background-color: var(--accent-color-20);
+                    box-shadow: inset 0 0 0 1px var(--accent-color-50);
+                }
             }
 
             .controller:hover {
@@ -3205,8 +3972,8 @@ class DHGui {
                 background: linear-gradient(to top, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0.15) 50%, transparent 100%);
             }
 
-            /* Light theme */
-            :host(._theme-light) {
+            /* Light theme — panel chrome on .wrapper */
+            :host(._theme-light) .wrapper {
                 background-color: rgba(245, 245, 245, 0.75);
                 box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
                 color: #1a1a1a;
@@ -3337,37 +4104,37 @@ class DHGui {
                 border-left-color: var(--accent-color-20);
             }
 
-            :host(._theme-light) .theme-toggle {
-                background-color: rgba(0, 0, 0, 0.2);
+            :host(._theme-light) .title-icon {
+                color: rgba(0, 0, 0, 0.4);
             }
 
-            :host(._theme-light) .theme-toggle:hover {
-                background-color: rgba(0, 0, 0, 0.3);
+            :host(._theme-light) .title-icon:hover {
+                color: rgba(0, 0, 0, 0.75);
+                background-color: rgba(0, 0, 0, 0.06);
             }
 
-            :host(._theme-light) .theme-toggle:active {
-                background-color: rgba(0, 0, 0, 0.4);
+            :host(._theme-light) .title-icon:active {
+                color: rgba(0, 0, 0, 0.9);
+                background-color: rgba(0, 0, 0, 0.1);
             }
 
             /* Compact layout for phones / narrow viewports */
             @media (max-width: 640px) {
                 :host {
+                    top: 8px;
+                    right: 8px;
+                }
+
+                .wrapper {
                     --controller-padding-vertical: 2px;
                     --controller-padding-horizontal: 8px;
                     --controller-padding: var(--controller-padding-vertical) var(--controller-padding-horizontal);
-                    top: 8px;
-                    right: 8px;
-                    min-width: ${DHGUI_MIN_WIDTH}px;
+                    min-width: ${Utils.MIN_WIDTH}px;
                     max-width: calc(100vw - 16px);
                     max-height: calc(100dvh - 16px);
                     font-size: 10px;
                     border-radius: 8px;
                     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-                }
-
-                .wrapper {
-                    min-width: ${DHGUI_MIN_WIDTH}px;
-                    max-width: calc(100vw - 16px);
                 }
 
                 .title {
@@ -3377,7 +4144,11 @@ class DHGui {
 
                 .title-text {
                     padding-left: 18px;
-                    padding-right: 18px;
+                    padding-right: 24px;
+                }
+
+                .title._has-search .title-text {
+                    padding-right: 46px;
                 }
 
                 .triangle {
@@ -3392,15 +4163,22 @@ class DHGui {
                     border-top-width: 5px;
                 }
 
-                .theme-toggle {
-                    right: 8px;
-                    width: 8px;
-                    height: 8px;
+                .title-icon {
+                    width: 20px;
+                    height: 20px;
                 }
 
-                .theme-toggle::before {
-                    width: 24px;
-                    height: 24px;
+                .title-icon svg {
+                    width: 12px;
+                    height: 12px;
+                }
+
+                .theme-toggle {
+                    right: 6px;
+                }
+
+                .search-toggle {
+                    right: 28px;
                 }
 
                 .scroll-mask {
@@ -3556,6 +4334,34 @@ class DHGui {
             this.$el.classList.remove('_theme-light');
             this.$themeToggle.title = 'Switch to light theme';
         }
+        if (this._search && this._search.$host) {
+            if (this._theme === 'light') {
+                this._search.$host.classList.add('_theme-light');
+            } else {
+                this._search.$host.classList.remove('_theme-light');
+            }
+        }
+        return this;
+    }
+
+    /**
+     * Opens the Spotlight-style search overlay
+     * @returns {DHGui}
+     */
+    openSearch() {
+        if (!this._allowSearch) return this;
+        if (!this._search) this._search = new SearchOverlay(this);
+        this._search.open();
+        return this;
+    }
+
+    /**
+     * Closes the Spotlight-style search overlay
+     * @returns {DHGui}
+     */
+    closeSearch() {
+        if (!this._search) return this;
+        this._search.close();
         return this;
     }
 
@@ -3578,8 +4384,12 @@ class DHGui {
             if (e.target !== this.$title && !this.$title.contains(e.target)) {
                 return;
             }
-            // Don't start panel drag from the theme toggle
-            if (e.target === this.$themeToggle || this.$themeToggle.contains(e.target)) {
+            // Don't start panel drag from title icon buttons
+            if (
+                e.target === this.$themeToggle ||
+                this.$themeToggle.contains(e.target) ||
+                (this.$searchToggle && (e.target === this.$searchToggle || this.$searchToggle.contains(e.target)))
+            ) {
                 return;
             }
 
@@ -3600,7 +4410,7 @@ class DHGui {
             }
             startTop = parseFloat(this.$el.style.top) || rect.top;
 
-            const { x: clientX, y: clientY } = getPointerClient(e);
+            const { x: clientX, y: clientY } = Utils.getPointerClient(e);
             startX = clientX;
             startY = clientY;
 
@@ -3628,7 +4438,7 @@ class DHGui {
         const drag = (e) => {
             if (!isPotentialDrag && !isDragging) return;
 
-            const { x: clientX, y: clientY } = getPointerClient(e);
+            const { x: clientX, y: clientY } = Utils.getPointerClient(e);
 
             const deltaX = clientX - startX;
             const deltaY = clientY - startY;
@@ -3797,7 +4607,7 @@ class DHGui {
             isResizing = true;
             // Get current wrapper width
             startWidth = this.$wrapper.offsetWidth || parseFloat(this.$wrapper.style.width) || this._width;
-            const { x: clientX } = getPointerClient(e);
+            const { x: clientX } = Utils.getPointerClient(e);
             startX = clientX;
 
             this.$el.classList.add('_resizing');
@@ -3815,10 +4625,10 @@ class DHGui {
         const resize = (e) => {
             if (!isResizing) return;
 
-            const { x: clientX } = getPointerClient(e);
+            const { x: clientX } = Utils.getPointerClient(e);
             const deltaX = clientX - startX;
 
-            const minWidth = DHGUI_MIN_WIDTH;
+            const minWidth = Utils.MIN_WIDTH;
             const viewportWidth = window.innerWidth;
             const minMargin = this._isCompactViewport() ? 8 : 20;
 
@@ -3948,7 +4758,7 @@ class DHGui {
             currentOverscrollY = 0;
             applyOverscrollTransform(0);
             this.$children.style.transition = '';
-            const { x: clientX, y: clientY } = getPointerClient(e);
+            const { x: clientX, y: clientY } = Utils.getPointerClient(e);
             startX = clientX;
             startY = clientY;
             startScrollTop = this.$children.scrollTop;
@@ -3966,7 +4776,7 @@ class DHGui {
         const scroll = (e) => {
             if (!isPotentialScroll && !isScrolling) return;
 
-            const { x: clientX, y: clientY } = getPointerClient(e);
+            const { x: clientX, y: clientY } = Utils.getPointerClient(e);
             const deltaX = clientX - startX;
             const deltaY = clientY - startY;
 
@@ -4211,7 +5021,7 @@ class DHGui {
         if (this._closed) {
             this._closed = false;
             this.$el.classList.remove('_closed');
-            slideDown(this.$children, () => {
+            Effects.slideDown(this.$children, () => {
                 this.constrainToViewport();
             });
         }
@@ -4226,7 +5036,7 @@ class DHGui {
         if (!this._closed) {
             this._closed = true;
             this.$el.classList.add('_closed');
-            slideUp(this.$children);
+            Effects.slideUp(this.$children);
         }
         return this;
     }
@@ -4263,7 +5073,7 @@ class DHGui {
     expandAll() {
         this._closed = false;
         this.$el.classList.remove('_closed');
-        slideDown(this.$children, () => {
+        Effects.slideDown(this.$children, () => {
             this.constrainToViewport();
         });
         this.folders.forEach(folder => folder.expandAll());
@@ -4278,7 +5088,7 @@ class DHGui {
     collapseAll() {
         this._closed = true;
         this.$el.classList.add('_closed');
-        slideUp(this.$children);
+        Effects.slideUp(this.$children);
         this.folders.forEach(folder => folder.collapseAll());
         return this;
     }
@@ -4366,6 +5176,11 @@ class DHGui {
         if (this._handleChildrenWheel) {
             this.$children.removeEventListener('wheel', this._handleChildrenWheel);
             this._handleChildrenWheel = null;
+        }
+
+        if (this._search) {
+            this._search.destroy();
+            this._search = null;
         }
 
         this.clear();
@@ -4489,7 +5304,7 @@ class DHGui {
                     parentFolder.button(key, () => {
                         value.call(target);
                     });
-                } else if (tryCreateColorController(parentFolder, target, key, value)) {
+                } else if (Utils.tryCreateColorController(parentFolder, target, key, value)) {
                     // Color: hex string, packed int, or { r, g, b[, a] }
                 } else if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
                     // Check if it's a plain object (not Date, RegExp, etc.)
@@ -4533,12 +5348,14 @@ class DHGui {
 
                     if (isInteger) {
                         const controller = parentFolder.int(key, value, min, max);
+                        controller.propertyKey(key);
                         // Bind to object property
                         controller.onChange((newValue) => {
                             target[key] = newValue;
                         });
                     } else {
                         const controller = parentFolder.float(key, value, min, max);
+                        controller.propertyKey(key);
                         // Bind to object property
                         controller.onChange((newValue) => {
                             target[key] = newValue;
@@ -4546,6 +5363,7 @@ class DHGui {
                     }
                 } else if (typeof value === 'boolean') {
                     const controller = parentFolder.checkbox(key, value);
+                    controller.propertyKey(key);
                     // Bind to object property
                     controller.onChange((newValue) => {
                         target[key] = newValue;
@@ -4556,6 +5374,7 @@ class DHGui {
                 } else if (Array.isArray(value)) {
                     // Create select controller for arrays
                     const controller = parentFolder.select(key, value);
+                    controller.propertyKey(key);
                     // Bind to object property
                     controller.onChange((newValue) => {
                         target[key] = newValue;
@@ -4603,7 +5422,7 @@ class DHGui {
                     parentFolder.button(key, () => {
                         value.call(target);
                     });
-                } else if (tryCreateColorController(parentFolder, target, key, value)) {
+                } else if (Utils.tryCreateColorController(parentFolder, target, key, value)) {
                     // Color: hex string, packed int, or { r, g, b[, a] }
                 } else if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
                     // Check if it's a plain object (not Date, RegExp, etc.)
@@ -4647,12 +5466,14 @@ class DHGui {
 
                     if (isInteger) {
                         const controller = parentFolder.int(key, value, min, max);
+                        controller.propertyKey(key);
                         // Bind to object property
                         controller.onChange((newValue) => {
                             target[key] = newValue;
                         });
                     } else {
                         const controller = parentFolder.float(key, value, min, max);
+                        controller.propertyKey(key);
                         // Bind to object property
                         controller.onChange((newValue) => {
                             target[key] = newValue;
@@ -4660,6 +5481,7 @@ class DHGui {
                     }
                 } else if (typeof value === 'boolean') {
                     const controller = parentFolder.checkbox(key, value);
+                    controller.propertyKey(key);
                     // Bind to object property
                     controller.onChange((newValue) => {
                         target[key] = newValue;
@@ -4669,6 +5491,7 @@ class DHGui {
                 } else if (Array.isArray(value)) {
                     // Create select controller for arrays
                     const controller = parentFolder.select(key, value);
+                    controller.propertyKey(key);
                     // Bind to object property
                     controller.onChange((newValue) => {
                         target[key] = newValue;

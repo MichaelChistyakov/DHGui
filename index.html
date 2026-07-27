@@ -59,11 +59,23 @@
       }
     }
     </script>
+    <!-- Yandex.Metrika counter -->
+		<script type="text/javascript">
+			(function(m,e,t,r,i,k,a){
+				m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+				m[i].l=1*new Date();
+				for (var j = 0; j < document.scripts.length; j++) {if (document.scripts[j].src === r) { return; }}
+				k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
+			})(window, document,'script','https://mc.yandex.ru/metrika/tag.js', 'ym');
+
+			ym(50439133, 'init', {webvisor:true, clickmap:true, referrer: document.referrer, url: location.href, accurateTrackBounce:true, trackLinks:true});
+		</script>
+		<!-- /Yandex.Metrika counter -->
   </head>
   <body>
     <div class="layout">
       <aside class="info">
-        <span class="badge">v1.07</span>
+        <span class="badge">v1.09</span>
         <h1>DHGui</h1>
         <p class="lead">
           A modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
@@ -74,6 +86,7 @@
         <ul class="features">
           <li>Controllers: int, float, color, checkbox, select, button, text, image, canvas</li>
           <li>Nested folders with smooth expand/collapse animations</li>
+          <li>Spotlight search over controllers and folders — fuzzy match, layout-agnostic typing, path hints</li>
           <li>Auto-generate UI from objects via <code>import()</code> and <code>connect()</code></li>
           <li>Export / persist state with <code>exportJSON()</code>, <code>saveLocal()</code>, <code>loadLocal()</code></li>
           <li>Draggable panel, resizable width, shake gesture to toggle folders</li>
@@ -85,8 +98,26 @@
         <p class="code-caption">Create a panel and attach it to the page.</p>
         <pre class="code-block"><code class="language-javascript">import DHGui from './DHGui.js';
 
-const gui = new DHGui('Settings', document.body);
+const gui = new DHGui('Settings', document.body, {
+  width: 280,
+  allowSearch: true,
+});
 gui.show();</code></pre>
+
+        <h2>Search</h2>
+        <p class="code-caption">
+          Click the magnifier in the title bar (or call <code>openSearch()</code>).
+          Matches controller labels, bound property keys, and folder names.
+          Suggestions show a structural path; folders are marked with a badge.
+          Enter expands ancestors, scrolls the target into view, and highlights it.
+        </p>
+        <pre class="code-block"><code class="language-javascript">const gui = new DHGui('Debug', document.body, {
+  allowSearch: true,
+  searchZIndex: 99999,
+});
+
+gui.openSearch();  // Spotlight overlay
+gui.closeSearch();</code></pre>
 
         <h2>Manual controllers</h2>
         <p class="code-caption">Add controls one by one and react to changes.</p>
@@ -126,7 +157,10 @@ media.canvas(myCanvasElement);</code></pre>
 
         <h3>Constructor</h3>
         <ul class="api">
-          <li><code>new DHGui(title?, container?, width?)</code> — create a panel (defaults: <code>'DHGui'</code>, <code>document.body</code>, <code>280</code>)</li>
+          <li><code>new DHGui(title?, container?, options?)</code> — create a panel (defaults: <code>'DHGui'</code>, <code>document.body</code>, <code>{ width: 280, allowSearch: true, searchZIndex: 2147483000 }</code>)</li>
+          <li><code>options.width</code> — initial panel width in pixels</li>
+          <li><code>options.allowSearch</code> — show search icon in the title bar (default <code>true</code>)</li>
+          <li><code>options.searchZIndex</code> — <code>z-index</code> of the search overlay host</li>
         </ul>
 
         <h3>Controllers</h3>
@@ -159,6 +193,7 @@ media.canvas(myCanvasElement);</code></pre>
           <li><code>expandAll()</code> / <code>collapseAll()</code> — recursively open or close all folders</li>
           <li><code>constrainToViewport(immediate?)</code> — keep the panel inside the viewport (DHGui only)</li>
           <li><code>toggleTheme()</code> — switch dark / light theme (DHGui only)</li>
+          <li><code>openSearch()</code> / <code>closeSearch()</code> — Spotlight search overlay (DHGui only; requires <code>allowSearch</code>)</li>
         </ul>
 
         <h3>Data &amp; lifecycle</h3>
@@ -174,20 +209,22 @@ media.canvas(myCanvasElement);</code></pre>
           <li><code>destroy()</code> — tear down the panel and remove it from the DOM</li>
         </ul>
 
-        <h3>Controller instance</h3>
+        <h3>Controller / Folder instance</h3>
         <ul class="api">
-          <li><code>value(v?)</code> — get or set the current value</li>
+          <li><code>value(v?)</code> — get or set the current value (Controller)</li>
           <li><code>name(n?)</code> — get or set the label</li>
-          <li><code>title(t?)</code> — get or set the tooltip</li>
-          <li><code>min(v?)</code> / <code>max(v?)</code> — get or set numeric bounds</li>
-          <li><code>onChange(handler)</code> — listen for value changes</li>
+          <li><code>title(t?)</code> — get or set the tooltip (Controller)</li>
+          <li><code>min(v?)</code> / <code>max(v?)</code> — get or set numeric bounds (Controller)</li>
+          <li><code>onChange(handler)</code> — listen for value changes (Controller)</li>
+          <li><code>propertyKey(key?)</code> — bound property name used by search (Controller)</li>
+          <li><code>highlight()</code> — briefly flash the controller or folder title</li>
           <li><code>show()</code> / <code>hide()</code> / <code>reset()</code> / <code>destroy()</code></li>
-          <li><code>updateDisplay()</code> — refresh the UI from the current value</li>
+          <li><code>updateDisplay()</code> — refresh the UI from the current value (Controller)</li>
         </ul>
 
         <p class="demo-note">
-          The panel on this page is fully interactive — drag it, resize, tweak settings,
-          and explore folders in real time.
+          The panel on this page is fully interactive — drag it, resize, open search,
+          tweak settings, and explore folders in real time.
         </p>
 
         <a class="download" href="./assets/DHGui.js" download="DHGui.js">
