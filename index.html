@@ -244,6 +244,18 @@ media.canvas(myCanvasElement);</code></pre>
       </aside>
     </div>
 
-    <script type="module" src="/src/main.js"></script>
+    <script id="app-entry-loader">
+      (function () {
+        var script = document.createElement('script');
+        script.type = 'module';
+        script.async = false;
+        var isViteDev = Boolean(document.querySelector('script[src*="/@vite/client"]'));
+        var entry = isViteDev ? 'src/main.js' : 'assets/index.js';
+        var src = new URL(entry, location.href).href.split('?')[0];
+        script.src = isViteDev ? src : src + '?v=' + Date.now();
+        document.body.appendChild(script);
+        document.getElementById('app-entry-loader')?.remove();
+      })();
+    </script>
   </body>
 </html>
