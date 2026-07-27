@@ -32,6 +32,14 @@ controllers.select('Mode', ['Normal', 'Debug', 'Profile'], 'Normal')
 controllers.pose2d('Aim', { x: 0.35, y: 0.65 })
 controllers.pose3d('Orientation', { x: 0.2, y: 0.3, z: 0, w: 0.9 })
 controllers.angle('Heading', Math.PI * 0.25)
+controllers.joystick('Stick', { x: 0.55, y: 0.25 })
+controllers.bezier('Ease', { x1: 0.42, y1: 0, x2: 0.58, y2: 1 })
+controllers.range('Range', { min: 0.2, max: 0.75 }, 0, 1)
+controllers.gradient('Gradient', [
+  { offset: 0, color: '#0f172a' },
+  { offset: 0.5, color: '#2563eb' },
+  { offset: 1, color: '#f8fafc' },
+])
 controllers.text('Read-only text sample')
 controllers.button('Click me', () => console.log('Controllers: clicked'))
 controllers.open()

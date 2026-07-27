@@ -1,4 +1,4 @@
-// V 1.12
+// V 1.13
 
 /*
 © 2026 Michael Chistyakov https://michaelchistyakov.com
@@ -20,6 +20,10 @@ Usage:
     gui.pose2d('Aim', { x: 0.5, y: 0.5 });
     gui.pose3d('Orientation', { x: 0, y: 0, z: 0, w: 1 });
     gui.angle('Heading', 0); // radians, 0 = +X, CCW
+    gui.joystick('Stick', { x: 0.4, y: -0.2 });
+    gui.bezier('Ease', { x1: 0.25, y1: 0.1, x2: 0.25, y2: 1 });
+    gui.range('Range', { min: 0.2, max: 0.8 }, 0, 1);
+    gui.gradient('Gradient', [{ offset: 0, color: '#0f172a' }, { offset: 1, color: '#38bdf8' }]);
 
     // Folders
     const folder = gui.folder('Advanced');
@@ -496,6 +500,184 @@ class Utils {
         while (d > Math.PI) d -= Math.PI * 2;
         while (d < -Math.PI) d += Math.PI * 2;
         return Utils.normalizeAngle(from + d * t);
+    }
+
+    /**
+     * Joystick stick in the unit disk.
+     * @param {*} value
+     * @returns {{ x: number, y: number }}
+     */
+    static normalizeJoystick(value) {
+        let x = value && typeof value.x === 'number' ? value.x : 0;
+        let y = value && typeof value.y === 'number' ? value.y : 0;
+        const len = Math.hypot(x, y);
+        if (len > 1) {
+            x /= len;
+            y /= len;
+        }
+        return { x, y };
+    }
+
+    /**
+     * CSS cubic-bezier control points.
+     * @param {*} value
+     * @returns {{ x1: number, y1: number, x2: number, y2: number }}
+     */
+    static normalizeBezier(value) {
+        const clamp01 = (n, fallback) => {
+            const v = typeof n === 'number' && Number.isFinite(n) ? n : fallback;
+            return Math.min(1, Math.max(0, v));
+        };
+        const clampY = (n, fallback) => {
+            const v = typeof n === 'number' && Number.isFinite(n) ? n : fallback;
+            return Math.min(2, Math.max(-1, v));
+        };
+        return {
+            x1: clamp01(value && value.x1, 0.25),
+            y1: clampY(value && value.y1, 0.1),
+            x2: clamp01(value && value.x2, 0.25),
+            y2: clampY(value && value.y2, 1),
+        };
+    }
+
+    static isBezierValue(value) {
+        return !!value &&
+            typeof value === 'object' &&
+            !Array.isArray(value) &&
+            value.constructor === Object &&
+            typeof value.x1 === 'number' &&
+            typeof value.y1 === 'number' &&
+            typeof value.x2 === 'number' &&
+            typeof value.y2 === 'number';
+    }
+
+    static tryCreateBezierController(parentFolder, target, key, value) {
+        if (!Utils.isBezierValue(value)) return false;
+        const controller = parentFolder.bezier(key, value);
+        controller.propertyKey(key);
+        controller.onChange((next) => {
+            if (target[key] && typeof target[key] === 'object') {
+                Object.assign(target[key], next);
+            } else {
+                target[key] = { ...next };
+            }
+        });
+        return true;
+    }
+
+    static normalizeRangeBounds(boundMin, boundMax) {
+        let min = typeof boundMin === 'number' && Number.isFinite(boundMin) ? boundMin : 0;
+        let max = typeof boundMax === 'number' && Number.isFinite(boundMax) ? boundMax : 1;
+        if (max < min) {
+            const t = min;
+            min = max;
+            max = t;
+        }
+        if (max === min) max = min + 1;
+        return { min, max };
+    }
+
+    static normalizeRange(value, boundMin = 0, boundMax = 1) {
+        const bounds = Utils.normalizeRangeBounds(boundMin, boundMax);
+        let a = value && typeof value.min === 'number' ? value.min : bounds.min;
+        let b = value && typeof value.max === 'number' ? value.max : bounds.max;
+        a = Math.min(bounds.max, Math.max(bounds.min, a));
+        b = Math.min(bounds.max, Math.max(bounds.min, b));
+        if (a > b) {
+            const t = a;
+            a = b;
+            b = t;
+        }
+        return { min: a, max: b };
+    }
+
+    static isRangeValue(value) {
+        return !!value &&
+            typeof value === 'object' &&
+            !Array.isArray(value) &&
+            value.constructor === Object &&
+            Object.keys(value).length === 2 &&
+            typeof value.min === 'number' &&
+            typeof value.max === 'number';
+    }
+
+    static tryCreateRangeController(parentFolder, target, key, value) {
+        if (!Utils.isRangeValue(value)) return false;
+        const span = Math.abs(value.max - value.min) || 1;
+        const pad = span;
+        const boundMin = Math.min(value.min, value.max) - pad;
+        const boundMax = Math.max(value.min, value.max) + pad;
+        const controller = parentFolder.range(key, value, boundMin, boundMax);
+        controller.propertyKey(key);
+        controller.onChange((next) => {
+            if (target[key] && typeof target[key] === 'object') {
+                target[key].min = next.min;
+                target[key].max = next.max;
+            } else {
+                target[key] = { min: next.min, max: next.max };
+            }
+        });
+        return true;
+    }
+
+    static cloneGradient(stops) {
+        return (stops || []).map((s) => ({
+            offset: s.offset,
+            color: Utils.colorToHex(s.color),
+        }));
+    }
+
+    static normalizeGradient(value) {
+        let stops = Array.isArray(value) ? value : null;
+        if (!stops || !stops.length) {
+            stops = [
+                { offset: 0, color: '#000000' },
+                { offset: 1, color: '#ffffff' },
+            ];
+        }
+        const out = stops
+            .map((s) => ({
+                offset: typeof s.offset === 'number' ? Math.min(1, Math.max(0, s.offset)) : 0,
+                color: Utils.colorToHex(s && s.color != null ? s.color : '#ffffff'),
+            }))
+            .sort((a, b) => a.offset - b.offset);
+        if (out.length === 1) {
+            out.push({ offset: 1, color: out[0].color });
+        }
+        return out;
+    }
+
+    static isGradientValue(value) {
+        return Array.isArray(value) &&
+            value.length >= 2 &&
+            value.every((s) => s && typeof s === 'object' && typeof s.offset === 'number' && s.color != null);
+    }
+
+    static tryCreateGradientController(parentFolder, target, key, value) {
+        if (!Utils.isGradientValue(value)) return false;
+        const controller = parentFolder.gradient(key, value);
+        controller.propertyKey(key);
+        controller.onChange((next) => {
+            target[key] = Utils.cloneGradient(next);
+        });
+        return true;
+    }
+
+    static lerpHex(a, b, t) {
+        const ha = Utils.colorToHex(a).replace('#', '');
+        const hb = Utils.colorToHex(b).replace('#', '');
+        const parse = (h) => ({
+            r: parseInt(h.slice(0, 2), 16),
+            g: parseInt(h.slice(2, 4), 16),
+            b: parseInt(h.slice(4, 6), 16),
+        });
+        const ca = parse(ha.length >= 6 ? ha : 'ffffff');
+        const cb = parse(hb.length >= 6 ? hb : 'ffffff');
+        const rr = Math.round(ca.r + (cb.r - ca.r) * t);
+        const gg = Math.round(ca.g + (cb.g - ca.g) * t);
+        const bb = Math.round(ca.b + (cb.b - ca.b) * t);
+        const hex = ((1 << 24) + (rr << 16) + (gg << 8) + bb).toString(16).slice(1);
+        return '#' + hex;
     }
 
     /**
@@ -3270,6 +3452,995 @@ class AngleController extends Controller {
     }
 }
 
+// --- JoystickController ---
+/**
+ * Joystick pad: unit disk with a draggable point (like angle, but radius is free).
+ * Value: { x, y } in [-1, 1], clamped to the unit circle. 0° = +X, CCW.
+ */
+class JoystickController extends Controller {
+    constructor(parent, name, value = { x: 0, y: 0 }) {
+        const normalized = Utils.normalizeJoystick(value);
+        super(parent, name, normalized, 'joystick');
+        this._initialValue = { x: normalized.x, y: normalized.y };
+        this._value = { x: normalized.x, y: normalized.y };
+        this._dragging = false;
+        this._resetTween = { value: 0 };
+
+        this.$canvas = document.createElement('canvas');
+        this.$canvas.classList.add('joystick-pad');
+        this.$canvas.setAttribute('aria-label', name || 'Joystick');
+        this.$widget.appendChild(this.$canvas);
+        this._ctx = this.$canvas.getContext('2d');
+
+        this._onPointerMove = (e) => {
+            if (!this._dragging) return;
+            e.preventDefault();
+            this._setFromPointer(e);
+        };
+        this._onPointerUp = () => {
+            if (!this._dragging) return;
+            this._dragging = false;
+            document.removeEventListener('mousemove', this._onPointerMove);
+            document.removeEventListener('touchmove', this._onPointerMove);
+            document.removeEventListener('mouseup', this._onPointerUp);
+            document.removeEventListener('touchend', this._onPointerUp);
+            document.removeEventListener('touchcancel', this._onPointerUp);
+        };
+
+        const start = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            SimpleTweener.remove(this._resetTween);
+            this._dragging = true;
+            this._setFromPointer(e);
+            document.addEventListener('mousemove', this._onPointerMove);
+            document.addEventListener('touchmove', this._onPointerMove, { passive: false });
+            document.addEventListener('mouseup', this._onPointerUp);
+            document.addEventListener('touchend', this._onPointerUp);
+            document.addEventListener('touchcancel', this._onPointerUp);
+        };
+
+        this.$canvas.addEventListener('mousedown', start);
+        this.$canvas.addEventListener('touchstart', start, { passive: false });
+        requestAnimationFrame(() => this.updateDisplay());
+    }
+
+    _isLightTheme() {
+        const root = this.parent && this.parent.root;
+        return !!(root && root._theme === 'light');
+    }
+
+    _setFromPointer(e) {
+        const rect = this.$canvas.getBoundingClientRect();
+        const { x: clientX, y: clientY } = Utils.getPointerClient(e);
+        const cx = rect.left + rect.width * 0.5;
+        const cy = rect.top + rect.height * 0.5;
+        const handleR = Math.max(4, Math.min(rect.width, rect.height) * 0.055);
+        const ringR = Math.min(rect.width, rect.height) * 0.5 - handleR - 2;
+        let nx = (clientX - cx) / ringR;
+        let ny = -(clientY - cy) / ringR;
+        this._value = Utils.normalizeJoystick({ x: nx, y: ny });
+        this._callOnChange();
+        this.updateDisplay();
+    }
+
+    value(next) {
+        if (next !== undefined) {
+            SimpleTweener.remove(this._resetTween);
+            const normalized = Utils.normalizeJoystick(next);
+            this._value = { x: normalized.x, y: normalized.y };
+            this._callOnChange();
+            this.updateDisplay();
+            return this;
+        }
+        return { x: this._value.x, y: this._value.y };
+    }
+
+    updateDisplay() {
+        const canvas = this.$canvas;
+        const ctx = this._ctx;
+        if (!canvas || !ctx) return;
+
+        const dpr = Utils.canvasDpr();
+        const cssW = Math.min(Utils.POSE_CANVAS_MAX, Math.max(1, Math.round(canvas.clientWidth || 88)));
+        const cssH = Math.min(Utils.POSE_CANVAS_MAX, Math.max(1, Math.round(canvas.clientHeight || cssW)));
+        if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
+            canvas.width = cssW * dpr;
+            canvas.height = cssH * dpr;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const light = this._isLightTheme();
+        ctx.clearRect(0, 0, cssW, cssH);
+
+        const cx = cssW * 0.5;
+        const cy = cssH * 0.5;
+        const handleR = Math.max(4, Math.min(cssW, cssH) * 0.055);
+        const ringR = Math.min(cssW, cssH) * 0.5 - handleR - 2;
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+        ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.18)' : 'rgba(255, 255, 255, 0.18)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.08)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(cx - ringR, cy);
+        ctx.lineTo(cx + ringR, cy);
+        ctx.moveTo(cx, cy - ringR);
+        ctx.lineTo(cx, cy + ringR);
+        ctx.stroke();
+
+        const hx = cx + this._value.x * ringR;
+        const hy = cy - this._value.y * ringR;
+
+        const root = this.parent && this.parent.root;
+        const host = root && root.$el;
+        let accent = '#6ee7b7';
+        if (host) {
+            const computed = getComputedStyle(host).getPropertyValue('--accent-color').trim();
+            if (computed) accent = computed;
+        }
+
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(hx, hy);
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        ctx.fillStyle = light ? 'rgba(0, 0, 0, 0.35)' : 'rgba(255, 255, 255, 0.45)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(2, handleR * 0.35), 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.arc(hx, hy, handleR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.35)' : 'rgba(255, 255, 255, 0.55)';
+        ctx.stroke();
+
+        Utils.drawCanvasValueLabel(
+            ctx,
+            `${Utils.formatCompactNumber(this._value.x)} / ${Utils.formatCompactNumber(this._value.y)}`,
+            cssW,
+            cssH,
+            light,
+        );
+    }
+
+    reset() {
+        SimpleTweener.remove(this._resetTween);
+        const from = { x: this._value.x, y: this._value.y };
+        const to = { x: this._initialValue.x, y: this._initialValue.y };
+        if (Math.abs(from.x - to.x) < 1e-6 && Math.abs(from.y - to.y) < 1e-6) return this;
+        this._resetTween.value = 0;
+        SimpleTweener.to(
+            this._resetTween,
+            { value: 1 },
+            Utils.POSE_RESET_MS,
+            (t) => {
+                this._value = Utils.normalizeJoystick({
+                    x: from.x + (to.x - from.x) * t,
+                    y: from.y + (to.y - from.y) * t,
+                });
+                this._callOnChange();
+                this.updateDisplay();
+            },
+            () => {
+                this._value = { x: to.x, y: to.y };
+                this._callOnChange();
+                this.updateDisplay();
+            },
+            Effects.easeInOutCubic,
+        );
+        return this;
+    }
+}
+
+// --- BezierController ---
+/**
+ * Cubic-bezier easing editor (CSS-style). Value: { x1, y1, x2, y2 }.
+ * x1/x2 clamped to [0, 1]; y can overshoot slightly for bounce-like curves.
+ */
+class BezierController extends Controller {
+    constructor(parent, name, value = { x1: 0.25, y1: 0.1, x2: 0.25, y2: 1 }) {
+        const normalized = Utils.normalizeBezier(value);
+        super(parent, name, normalized, 'bezier');
+        this._initialValue = { ...normalized };
+        this._value = { ...normalized };
+        this._dragging = null; // 'p1' | 'p2' | null
+        this._resetTween = { value: 0 };
+        this._preview = { t: 0 };
+        this._previewRaf = null;
+
+        this.$canvas = document.createElement('canvas');
+        this.$canvas.classList.add('bezier-pad');
+        this.$canvas.setAttribute('aria-label', name || 'Bezier');
+        this.$widget.appendChild(this.$canvas);
+        this._ctx = this.$canvas.getContext('2d');
+
+        this._onPointerMove = (e) => {
+            if (!this._dragging) return;
+            e.preventDefault();
+            this._setFromPointer(e);
+        };
+        this._onPointerUp = () => {
+            if (!this._dragging) return;
+            this._dragging = null;
+            document.removeEventListener('mousemove', this._onPointerMove);
+            document.removeEventListener('touchmove', this._onPointerMove);
+            document.removeEventListener('mouseup', this._onPointerUp);
+            document.removeEventListener('touchend', this._onPointerUp);
+            document.removeEventListener('touchcancel', this._onPointerUp);
+        };
+
+        const start = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            SimpleTweener.remove(this._resetTween);
+            const hit = this._hitHandle(e);
+            this._dragging = hit || this._nearestHandle(e);
+            this._setFromPointer(e);
+            document.addEventListener('mousemove', this._onPointerMove);
+            document.addEventListener('touchmove', this._onPointerMove, { passive: false });
+            document.addEventListener('mouseup', this._onPointerUp);
+            document.addEventListener('touchend', this._onPointerUp);
+            document.addEventListener('touchcancel', this._onPointerUp);
+        };
+
+        this.$canvas.addEventListener('mousedown', start);
+        this.$canvas.addEventListener('touchstart', start, { passive: false });
+        requestAnimationFrame(() => this.updateDisplay());
+        this._startPreview();
+    }
+
+    _isLightTheme() {
+        const root = this.parent && this.parent.root;
+        return !!(root && root._theme === 'light');
+    }
+
+    _padMetrics(cssW, cssH) {
+        const pad = Math.max(10, Math.min(cssW, cssH) * 0.08);
+        return {
+            pad,
+            x0: pad,
+            y0: pad,
+            x1: cssW - pad,
+            y1: cssH - pad,
+            w: cssW - pad * 2,
+            h: cssH - pad * 2,
+        };
+    }
+
+    _toCanvas(nx, ny, m) {
+        // Unit square: (0,0) bottom-left → screen
+        return {
+            x: m.x0 + nx * m.w,
+            y: m.y1 - ny * m.h,
+        };
+    }
+
+    _fromCanvas(px, py, m) {
+        return {
+            x: (px - m.x0) / m.w,
+            y: (m.y1 - py) / m.h,
+        };
+    }
+
+    _handlePositions(m) {
+        const v = this._value;
+        return {
+            p1: this._toCanvas(v.x1, v.y1, m),
+            p2: this._toCanvas(v.x2, v.y2, m),
+            a: this._toCanvas(0, 0, m),
+            b: this._toCanvas(1, 1, m),
+        };
+    }
+
+    _hitHandle(e) {
+        const rect = this.$canvas.getBoundingClientRect();
+        const { x: clientX, y: clientY } = Utils.getPointerClient(e);
+        const cssW = rect.width;
+        const cssH = rect.height;
+        const m = this._padMetrics(cssW, cssH);
+        const handles = this._handlePositions(m);
+        const px = clientX - rect.left;
+        const py = clientY - rect.top;
+        const r = Math.max(10, Math.min(cssW, cssH) * 0.07);
+        if (Math.hypot(px - handles.p1.x, py - handles.p1.y) <= r) return 'p1';
+        if (Math.hypot(px - handles.p2.x, py - handles.p2.y) <= r) return 'p2';
+        return null;
+    }
+
+    _nearestHandle(e) {
+        const rect = this.$canvas.getBoundingClientRect();
+        const { x: clientX, y: clientY } = Utils.getPointerClient(e);
+        const m = this._padMetrics(rect.width, rect.height);
+        const handles = this._handlePositions(m);
+        const px = clientX - rect.left;
+        const py = clientY - rect.top;
+        const d1 = Math.hypot(px - handles.p1.x, py - handles.p1.y);
+        const d2 = Math.hypot(px - handles.p2.x, py - handles.p2.y);
+        return d1 <= d2 ? 'p1' : 'p2';
+    }
+
+    _setFromPointer(e) {
+        if (!this._dragging) return;
+        const rect = this.$canvas.getBoundingClientRect();
+        const { x: clientX, y: clientY } = Utils.getPointerClient(e);
+        const m = this._padMetrics(rect.width, rect.height);
+        const local = this._fromCanvas(clientX - rect.left, clientY - rect.top, m);
+        const next = { ...this._value };
+        if (this._dragging === 'p1') {
+            next.x1 = local.x;
+            next.y1 = local.y;
+        } else {
+            next.x2 = local.x;
+            next.y2 = local.y;
+        }
+        this._value = Utils.normalizeBezier(next);
+        this._callOnChange();
+        this.updateDisplay();
+    }
+
+    _bezierY(t) {
+        const { x1, y1, x2, y2 } = this._value;
+        // Solve cubic bezier X(t)=t_target for parameter u, then Y(u).
+        // Newton on X(u) - t = 0.
+        let u = t;
+        for (let i = 0; i < 6; i++) {
+            const u2 = u * u;
+            const u3 = u2 * u;
+            const mt = 1 - u;
+            const x = 3 * mt * mt * u * x1 + 3 * mt * u2 * x2 + u3;
+            const dx = 3 * mt * mt * x1 + 6 * mt * u * (x2 - x1) + 3 * u2 * (1 - x2);
+            if (Math.abs(dx) < 1e-6) break;
+            u -= (x - t) / dx;
+            u = Math.min(1, Math.max(0, u));
+        }
+        const u2 = u * u;
+        const u3 = u2 * u;
+        const mt = 1 - u;
+        return 3 * mt * mt * u * y1 + 3 * mt * u2 * y2 + u3;
+    }
+
+    _startPreview() {
+        const tick = () => {
+            this._preview.t = (this._preview.t + 0.008) % 1;
+            this.updateDisplay();
+            this._previewRaf = requestAnimationFrame(tick);
+        };
+        if (!this._previewRaf) this._previewRaf = requestAnimationFrame(tick);
+    }
+
+    value(next) {
+        if (next !== undefined) {
+            SimpleTweener.remove(this._resetTween);
+            this._value = Utils.normalizeBezier(next);
+            this._callOnChange();
+            this.updateDisplay();
+            return this;
+        }
+        return { ...this._value };
+    }
+
+    updateDisplay() {
+        const canvas = this.$canvas;
+        const ctx = this._ctx;
+        if (!canvas || !ctx) return;
+
+        const dpr = Utils.canvasDpr();
+        const cssW = Math.min(Utils.POSE_CANVAS_MAX, Math.max(1, Math.round(canvas.clientWidth || 88)));
+        const cssH = Math.min(Utils.POSE_CANVAS_MAX, Math.max(1, Math.round(canvas.clientHeight || cssW)));
+        if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
+            canvas.width = cssW * dpr;
+            canvas.height = cssH * dpr;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const light = this._isLightTheme();
+        ctx.clearRect(0, 0, cssW, cssH);
+
+        const m = this._padMetrics(cssW, cssH);
+        const handles = this._handlePositions(m);
+        const v = this._value;
+
+        // Plot frame
+        ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.14)' : 'rgba(255, 255, 255, 0.14)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(m.x0, m.y0, m.w, m.h);
+
+        // Diagonal
+        ctx.beginPath();
+        ctx.moveTo(handles.a.x, handles.a.y);
+        ctx.lineTo(handles.b.x, handles.b.y);
+        ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.08)';
+        ctx.stroke();
+
+        const root = this.parent && this.parent.root;
+        const host = root && root.$el;
+        let accent = '#6ee7b7';
+        if (host) {
+            const computed = getComputedStyle(host).getPropertyValue('--accent-color').trim();
+            if (computed) accent = computed;
+        }
+
+        // Control arms
+        ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.25)' : 'rgba(255, 255, 255, 0.28)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(handles.a.x, handles.a.y);
+        ctx.lineTo(handles.p1.x, handles.p1.y);
+        ctx.moveTo(handles.b.x, handles.b.y);
+        ctx.lineTo(handles.p2.x, handles.p2.y);
+        ctx.stroke();
+
+        // Curve
+        ctx.beginPath();
+        ctx.moveTo(handles.a.x, handles.a.y);
+        ctx.bezierCurveTo(handles.p1.x, handles.p1.y, handles.p2.x, handles.p2.y, handles.b.x, handles.b.y);
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Handles
+        const hr = Math.max(4, Math.min(cssW, cssH) * 0.045);
+        for (const p of [handles.p1, handles.p2]) {
+            ctx.fillStyle = accent;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, hr, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.35)' : 'rgba(255, 255, 255, 0.55)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+        }
+
+        // Preview dot along curve (parameterized by time on X)
+        const ty = this._bezierY(this._preview.t);
+        const preview = this._toCanvas(this._preview.t, ty, m);
+        ctx.fillStyle = light ? 'rgba(0, 0, 0, 0.55)' : 'rgba(255, 255, 255, 0.75)';
+        ctx.beginPath();
+        ctx.arc(preview.x, preview.y, Math.max(2.5, hr * 0.55), 0, Math.PI * 2);
+        ctx.fill();
+
+        Utils.drawCanvasValueLabel(
+            ctx,
+            `${Utils.formatCompactNumber(v.x1)} / ${Utils.formatCompactNumber(v.y1)} / ${Utils.formatCompactNumber(v.x2)} / ${Utils.formatCompactNumber(v.y2)}`,
+            cssW,
+            cssH,
+            light,
+        );
+    }
+
+    reset() {
+        SimpleTweener.remove(this._resetTween);
+        const from = { ...this._value };
+        const to = { ...this._initialValue };
+        this._resetTween.value = 0;
+        SimpleTweener.to(
+            this._resetTween,
+            { value: 1 },
+            Utils.POSE_RESET_MS,
+            (t) => {
+                this._value = Utils.normalizeBezier({
+                    x1: from.x1 + (to.x1 - from.x1) * t,
+                    y1: from.y1 + (to.y1 - from.y1) * t,
+                    x2: from.x2 + (to.x2 - from.x2) * t,
+                    y2: from.y2 + (to.y2 - from.y2) * t,
+                });
+                this._callOnChange();
+                this.updateDisplay();
+            },
+            () => {
+                this._value = { ...to };
+                this._callOnChange();
+                this.updateDisplay();
+            },
+            Effects.easeInOutCubic,
+        );
+        return this;
+    }
+
+    destroy() {
+        if (this._previewRaf) cancelAnimationFrame(this._previewRaf);
+        this._previewRaf = null;
+        super.destroy();
+    }
+}
+
+// --- RangeController ---
+/**
+ * Dual-thumb range slider. Value: { min, max } within [boundMin, boundMax].
+ */
+class RangeController extends Controller {
+    constructor(parent, name, value = { min: 0.25, max: 0.75 }, boundMin = 0, boundMax = 1) {
+        const bounds = Utils.normalizeRangeBounds(boundMin, boundMax);
+        const normalized = Utils.normalizeRange(value, bounds.min, bounds.max);
+        super(parent, name, normalized, 'range');
+        this._boundMin = bounds.min;
+        this._boundMax = bounds.max;
+        this._decimals = 2;
+        this._initialValue = { min: normalized.min, max: normalized.max };
+        this._value = { min: normalized.min, max: normalized.max };
+        this._activeThumb = null;
+
+        this.$sliderTrack = document.createElement('div');
+        this.$sliderTrack.classList.add('slider-track', 'range-track');
+
+        this.$sliderFill = document.createElement('div');
+        this.$sliderFill.classList.add('slider-fill', 'range-fill');
+
+        this.$valueDisplay = document.createElement('div');
+        this.$valueDisplay.classList.add('slider-value');
+
+        this.$thumbMin = document.createElement('div');
+        this.$thumbMin.classList.add('range-thumb', '_min');
+        this.$thumbMax = document.createElement('div');
+        this.$thumbMax.classList.add('range-thumb', '_max');
+
+        this.$sliderTrack.appendChild(this.$sliderFill);
+        this.$sliderTrack.appendChild(this.$valueDisplay);
+        this.$sliderTrack.appendChild(this.$thumbMin);
+        this.$sliderTrack.appendChild(this.$thumbMax);
+        this.$widget.appendChild(this.$sliderTrack);
+
+        this._setupRange();
+        this.updateDisplay();
+    }
+
+    _setupRange() {
+        const pickThumb = (clientX, rect) => {
+            const t = (clientX - rect.left) / Math.max(1, rect.width);
+            const span = this._boundMax - this._boundMin || 1;
+            const v = this._boundMin + t * span;
+            const dMin = Math.abs(v - this._value.min);
+            const dMax = Math.abs(v - this._value.max);
+            return dMin <= dMax ? 'min' : 'max';
+        };
+
+        const applyAt = (clientX) => {
+            const rect = this.$sliderTrack.getBoundingClientRect();
+            const t = Math.min(1, Math.max(0, (clientX - rect.left) / Math.max(1, rect.width)));
+            const span = this._boundMax - this._boundMin;
+            let v = this._boundMin + t * span;
+            const next = { min: this._value.min, max: this._value.max };
+            if (this._activeThumb === 'min') {
+                next.min = Math.min(v, next.max);
+            } else {
+                next.max = Math.max(v, next.min);
+            }
+            this._value = Utils.normalizeRange(next, this._boundMin, this._boundMax);
+            this._callOnChange();
+            this.updateDisplay();
+        };
+
+        const onMove = (e) => {
+            if (!this._activeThumb) return;
+            e.preventDefault();
+            const { x } = Utils.getPointerClient(e);
+            applyAt(x);
+        };
+        const onUp = () => {
+            this._activeThumb = null;
+            this.$sliderTrack.classList.remove('_dragging');
+            document.removeEventListener('mousemove', onMove);
+            document.removeEventListener('touchmove', onMove);
+            document.removeEventListener('mouseup', onUp);
+            document.removeEventListener('touchend', onUp);
+            document.removeEventListener('touchcancel', onUp);
+        };
+
+        const onStart = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const { x } = Utils.getPointerClient(e);
+            const rect = this.$sliderTrack.getBoundingClientRect();
+            this._activeThumb = pickThumb(x, rect);
+            this.$sliderTrack.classList.add('_dragging');
+            if (this.$sliderFill) this.$sliderFill.style.transition = 'none';
+            applyAt(x);
+            document.addEventListener('mousemove', onMove);
+            document.addEventListener('touchmove', onMove, { passive: false });
+            document.addEventListener('mouseup', onUp);
+            document.addEventListener('touchend', onUp);
+            document.addEventListener('touchcancel', onUp);
+        };
+
+        this.$sliderTrack.addEventListener('mousedown', onStart);
+        this.$sliderTrack.addEventListener('touchstart', onStart, { passive: false });
+    }
+
+    value(next) {
+        if (next !== undefined) {
+            this._value = Utils.normalizeRange(next, this._boundMin, this._boundMax);
+            this._callOnChange();
+            this.updateDisplay();
+            return this;
+        }
+        return { min: this._value.min, max: this._value.max };
+    }
+
+    min(v) {
+        if (v === undefined) return this._boundMin;
+        this._boundMin = v;
+        if (this._boundMax < this._boundMin) this._boundMax = this._boundMin;
+        this._value = Utils.normalizeRange(this._value, this._boundMin, this._boundMax);
+        this.updateDisplay();
+        return this;
+    }
+
+    max(v) {
+        if (v === undefined) return this._boundMax;
+        this._boundMax = v;
+        if (this._boundMin > this._boundMax) this._boundMin = this._boundMax;
+        this._value = Utils.normalizeRange(this._value, this._boundMin, this._boundMax);
+        this.updateDisplay();
+        return this;
+    }
+
+    updateDisplay() {
+        const span = this._boundMax - this._boundMin || 1;
+        const a = (this._value.min - this._boundMin) / span;
+        const b = (this._value.max - this._boundMin) / span;
+        const left = Math.min(a, b) * 100;
+        const width = Math.abs(b - a) * 100;
+        this.$sliderFill.style.left = left + '%';
+        this.$sliderFill.style.width = width + '%';
+        this.$thumbMin.style.left = (a * 100) + '%';
+        this.$thumbMax.style.left = (b * 100) + '%';
+        this.$valueDisplay.textContent =
+            `${this._value.min.toFixed(this._decimals)} / ${this._value.max.toFixed(this._decimals)}`;
+    }
+
+    reset() {
+        if (this.$sliderFill) {
+            this.$sliderFill.style.transition = 'left 0.15s ease-out, width 0.15s ease-out';
+        }
+        this.value({ min: this._initialValue.min, max: this._initialValue.max });
+        if (this.$sliderFill) {
+            setTimeout(() => {
+                this.$sliderFill.style.transition = '';
+            }, 150);
+        }
+        return this;
+    }
+}
+
+// --- GradientController ---
+/**
+ * Gradient stop editor. Value: [{ offset: 0..1, color: '#rrggbb' }, ...]
+ */
+class GradientController extends Controller {
+    constructor(parent, name, value) {
+        const normalized = Utils.normalizeGradient(value);
+        super(parent, name, normalized, 'gradient');
+        this._initialValue = Utils.cloneGradient(normalized);
+        this._value = Utils.cloneGradient(normalized);
+        this._dragIndex = -1;
+        this._dragColor = null;
+        this._resetTween = { value: 0 };
+
+        this.$canvas = document.createElement('canvas');
+        this.$canvas.classList.add('gradient-bar');
+        this.$canvas.setAttribute('aria-label', name || 'Gradient');
+        this.$widget.appendChild(this.$canvas);
+        this._ctx = this.$canvas.getContext('2d');
+
+        this.$colorInput = document.createElement('input');
+        this.$colorInput.type = 'color';
+        this.$colorInput.classList.add('gradient-color-input');
+        this.$colorInput.tabIndex = -1;
+        this.$widget.appendChild(this.$colorInput);
+
+        this.$colorInput.addEventListener('input', () => {
+            if (this._editIndex < 0) return;
+            this._value[this._editIndex].color = Utils.colorToHex(this.$colorInput.value);
+            this._callOnChange();
+            this.updateDisplay();
+        });
+        this._editIndex = -1;
+
+        this._onPointerMove = (e) => {
+            if (this._dragIndex < 0) return;
+            e.preventDefault();
+            this._moveStop(e);
+        };
+        this._onPointerUp = () => {
+            this._dragIndex = -1;
+            this._dragColor = null;
+            document.removeEventListener('mousemove', this._onPointerMove);
+            document.removeEventListener('touchmove', this._onPointerMove);
+            document.removeEventListener('mouseup', this._onPointerUp);
+            document.removeEventListener('touchend', this._onPointerUp);
+            document.removeEventListener('touchcancel', this._onPointerUp);
+        };
+
+        const start = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            SimpleTweener.remove(this._resetTween);
+            const idx = this._hitStop(e);
+            if (idx >= 0) {
+                this._dragIndex = idx;
+                this._dragColor = this._value[idx].color;
+                this._editIndex = idx;
+                this.$colorInput.value = Utils.colorToHex(this._value[idx].color);
+                document.addEventListener('mousemove', this._onPointerMove);
+                document.addEventListener('touchmove', this._onPointerMove, { passive: false });
+                document.addEventListener('mouseup', this._onPointerUp);
+                document.addEventListener('touchend', this._onPointerUp);
+                document.addEventListener('touchcancel', this._onPointerUp);
+            } else {
+                // Add stop at click position (max 8)
+                if (this._value.length < 8) {
+                    const offset = this._offsetFromPointer(e);
+                    const color = this._sampleColor(offset);
+                    this._value.push({ offset, color });
+                    this._value = Utils.normalizeGradient(this._value);
+                    this._callOnChange();
+                    this.updateDisplay();
+                }
+            }
+        };
+
+        this.$canvas.addEventListener('mousedown', start);
+        this.$canvas.addEventListener('touchstart', start, { passive: false });
+        this.$canvas.addEventListener('dblclick', (e) => {
+            e.preventDefault();
+            const idx = this._hitStop(e);
+            if (idx < 0) return;
+            this._editIndex = idx;
+            this.$colorInput.value = Utils.colorToHex(this._value[idx].color);
+            this.$colorInput.click();
+        });
+
+        requestAnimationFrame(() => this.updateDisplay());
+    }
+
+    _isLightTheme() {
+        const root = this.parent && this.parent.root;
+        return !!(root && root._theme === 'light');
+    }
+
+    _barMetrics(cssW, cssH) {
+        const padX = 10;
+        const barH = 22;
+        const barY = 10;
+        const handleY = barY + barH + 12;
+        const labelY = handleY + 14;
+        return {
+            padX,
+            barH,
+            barY,
+            barW: cssW - padX * 2,
+            barX: padX,
+            handleY,
+            labelY,
+        };
+    }
+
+    _offsetFromPointer(e) {
+        const rect = this.$canvas.getBoundingClientRect();
+        const { x } = Utils.getPointerClient(e);
+        const m = this._barMetrics(rect.width, rect.height);
+        return Math.min(1, Math.max(0, (x - rect.left - m.barX) / m.barW));
+    }
+
+    _hitStop(e) {
+        const rect = this.$canvas.getBoundingClientRect();
+        const { x: clientX, y: clientY } = Utils.getPointerClient(e);
+        const m = this._barMetrics(rect.width, rect.height);
+        const px = clientX - rect.left;
+        const py = clientY - rect.top;
+        const r = 12;
+        let best = -1;
+        let bestD = r;
+        for (let i = 0; i < this._value.length; i++) {
+            const sx = m.barX + this._value[i].offset * m.barW;
+            const sy = m.handleY;
+            const d = Math.hypot(px - sx, py - sy);
+            if (d <= bestD) {
+                bestD = d;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    _moveStop(e) {
+        if (this._dragIndex < 0) return;
+
+        const rect = this.$canvas.getBoundingClientRect();
+        const { y: clientY } = Utils.getPointerClient(e);
+        const m = this._barMetrics(rect.width, rect.height);
+        const py = clientY - rect.top;
+
+        // Drag far from the handle row → remove stop (keep at least 2).
+        if (this._value.length > 2 && Math.abs(py - m.handleY) > 28) {
+            this._value.splice(this._dragIndex, 1);
+            this._value = Utils.normalizeGradient(this._value);
+            this._dragIndex = -1;
+            this._dragColor = null;
+            this._callOnChange();
+            this.updateDisplay();
+            return;
+        }
+
+        const color = this._dragColor || this._value[this._dragIndex].color;
+        this._value[this._dragIndex].offset = this._offsetFromPointer(e);
+        this._value = Utils.normalizeGradient(this._value);
+
+        const off = this._offsetFromPointer(e);
+        let best = -1;
+        let bestD = Infinity;
+        for (let i = 0; i < this._value.length; i++) {
+            const sameColor = Utils.colorToHex(this._value[i].color) === Utils.colorToHex(color);
+            const d = Math.abs(this._value[i].offset - off) + (sameColor ? 0 : 0.5);
+            if (d < bestD) {
+                bestD = d;
+                best = i;
+            }
+        }
+        this._dragIndex = best;
+        this._callOnChange();
+        this.updateDisplay();
+    }
+
+    _sampleColor(offset) {
+        const stops = this._value;
+        if (!stops.length) return '#ffffff';
+        if (offset <= stops[0].offset) return stops[0].color;
+        if (offset >= stops[stops.length - 1].offset) return stops[stops.length - 1].color;
+        for (let i = 0; i < stops.length - 1; i++) {
+            const a = stops[i];
+            const b = stops[i + 1];
+            if (offset >= a.offset && offset <= b.offset) {
+                const t = (offset - a.offset) / Math.max(1e-6, b.offset - a.offset);
+                return Utils.lerpHex(a.color, b.color, t);
+            }
+        }
+        return stops[stops.length - 1].color;
+    }
+
+    value(next) {
+        if (next !== undefined) {
+            SimpleTweener.remove(this._resetTween);
+            this._value = Utils.normalizeGradient(next);
+            this._callOnChange();
+            this.updateDisplay();
+            return this;
+        }
+        return Utils.cloneGradient(this._value);
+    }
+
+    updateDisplay() {
+        const canvas = this.$canvas;
+        const ctx = this._ctx;
+        if (!canvas || !ctx) return;
+
+        const dpr = Utils.canvasDpr();
+        const cssW = Math.max(1, Math.round(canvas.clientWidth || 160));
+        const cssH = Math.max(72, Math.round(canvas.clientHeight || 76));
+        if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
+            canvas.width = cssW * dpr;
+            canvas.height = cssH * dpr;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const light = this._isLightTheme();
+        ctx.clearRect(0, 0, cssW, cssH);
+
+        const m = this._barMetrics(cssW, cssH);
+        const grad = ctx.createLinearGradient(m.barX, 0, m.barX + m.barW, 0);
+        for (const s of this._value) {
+            grad.addColorStop(Math.min(1, Math.max(0, s.offset)), s.color);
+        }
+
+        // Checkerboard under translucent colors (clipped to bar)
+        ctx.save();
+        const r = 6;
+        const x = m.barX;
+        const y = m.barY;
+        const w = m.barW;
+        const h = m.barH;
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+        ctx.clip();
+
+        const cell = 6;
+        for (let yy = 0; yy < h; yy += cell) {
+            for (let xx = 0; xx < w; xx += cell) {
+                const on = ((xx / cell) + (yy / cell)) % 2 === 0;
+                ctx.fillStyle = on
+                    ? (light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)')
+                    : (light ? 'rgba(0,0,0,0.03)' : 'rgba(255,255,255,0.03)');
+                ctx.fillRect(x + xx, y + yy, cell, cell);
+            }
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, y, w, h);
+        ctx.restore();
+
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+        ctx.strokeStyle = light ? 'rgba(0, 0, 0, 0.18)' : 'rgba(255, 255, 255, 0.18)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        const fontSize = Math.max(8, Math.min(10, cssW * 0.035));
+        for (const s of this._value) {
+            const sx = m.barX + s.offset * m.barW;
+            const sy = m.handleY;
+
+            ctx.beginPath();
+            ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+            ctx.fillStyle = s.color;
+            ctx.fill();
+            ctx.strokeStyle = light ? 'rgba(0,0,0,0.45)' : 'rgba(255,255,255,0.65)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            ctx.font = `400 ${fontSize}px -apple-system, BlinkMacSystemFont, sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            ctx.fillStyle = light ? 'rgba(0, 0, 0, 0.45)' : 'rgba(255, 255, 255, 0.45)';
+            ctx.fillText(Utils.formatCompactNumber(s.offset), sx, m.labelY);
+        }
+    }
+
+    reset() {
+        SimpleTweener.remove(this._resetTween);
+        // Snap offsets/colors toward initial (lerp hex + offset)
+        const from = Utils.cloneGradient(this._value);
+        const to = Utils.cloneGradient(this._initialValue);
+        // If stop counts differ, hard reset
+        if (from.length !== to.length) {
+            this.value(to);
+            return this;
+        }
+        this._resetTween.value = 0;
+        SimpleTweener.to(
+            this._resetTween,
+            { value: 1 },
+            Utils.POSE_RESET_MS,
+            (t) => {
+                const next = [];
+                for (let i = 0; i < to.length; i++) {
+                    next.push({
+                        offset: from[i].offset + (to[i].offset - from[i].offset) * t,
+                        color: Utils.lerpHex(from[i].color, to[i].color, t),
+                    });
+                }
+                this._value = Utils.normalizeGradient(next);
+                this._callOnChange();
+                this.updateDisplay();
+            },
+            () => {
+                this._value = Utils.cloneGradient(to);
+                this._callOnChange();
+                this.updateDisplay();
+            },
+            Effects.easeInOutCubic,
+        );
+        return this;
+    }
+}
+
+
 class Folder {
     /**
      * @param {Folder|DHGui} parent
@@ -3606,6 +4777,48 @@ class Folder {
      */
     angle(name, value = 0) {
         return new AngleController(this, name, value);
+    }
+
+    /**
+     * Joystick pad (unit disk). Value: { x, y } in [-1, 1], clamped to circle.
+     * @param {string} name
+     * @param {{ x?: number, y?: number }} [value]
+     * @returns {JoystickController}
+     */
+    joystick(name, value = { x: 0, y: 0 }) {
+        return new JoystickController(this, name, value);
+    }
+
+    /**
+     * Cubic-bezier easing editor. Value: { x1, y1, x2, y2 } (CSS cubic-bezier).
+     * @param {string} name
+     * @param {{ x1?: number, y1?: number, x2?: number, y2?: number }} [value]
+     * @returns {BezierController}
+     */
+    bezier(name, value = { x1: 0.25, y1: 0.1, x2: 0.25, y2: 1 }) {
+        return new BezierController(this, name, value);
+    }
+
+    /**
+     * Dual-thumb range. Value: { min, max } within [boundMin, boundMax].
+     * @param {string} name
+     * @param {{ min?: number, max?: number }} [value]
+     * @param {number} [boundMin=0]
+     * @param {number} [boundMax=1]
+     * @returns {RangeController}
+     */
+    range(name, value = { min: 0.25, max: 0.75 }, boundMin = 0, boundMax = 1) {
+        return new RangeController(this, name, value, boundMin, boundMax);
+    }
+
+    /**
+     * Gradient stops editor. Value: [{ offset, color }, ...].
+     * @param {string} name
+     * @param {{ offset: number, color: string }[]} [value]
+     * @returns {GradientController}
+     */
+    gradient(name, value) {
+        return new GradientController(this, name, value);
     }
 
     /**
@@ -4860,13 +6073,19 @@ class DHGui {
 
             .controller._pose2d,
             .controller._pose3d,
-            .controller._angle {
+            .controller._angle,
+            .controller._joystick,
+            .controller._bezier,
+            .controller._gradient {
                 align-items: flex-start;
             }
 
             .controller._pose2d .controller-widget,
             .controller._pose3d .controller-widget,
-            .controller._angle .controller-widget {
+            .controller._angle .controller-widget,
+            .controller._joystick .controller-widget,
+            .controller._bezier .controller-widget,
+            .controller._gradient .controller-widget {
                 display: block;
                 width: 100%;
                 min-width: 0;
@@ -4875,7 +6094,9 @@ class DHGui {
 
             .pose2d-pad,
             .pose3d-view,
-            .angle-dial {
+            .angle-dial,
+            .joystick-pad,
+            .bezier-pad {
                 width: 100%;
                 max-width: 200px;
                 aspect-ratio: 1 / 1;
@@ -4893,18 +6114,88 @@ class DHGui {
             }
 
             .pose3d-view,
-            .angle-dial {
+            .angle-dial,
+            .joystick-pad,
+            .bezier-pad {
                 cursor: grab;
             }
 
             .pose3d-view:active,
-            .angle-dial:active {
+            .angle-dial:active,
+            .joystick-pad:active,
+            .bezier-pad:active {
                 cursor: grabbing;
+            }
+
+            .gradient-bar {
+                width: 100%;
+                max-width: none;
+                height: 76px;
+                display: block;
+                box-sizing: border-box;
+                border: 1px solid rgba(255, 255, 255, 0.12);
+                border-radius: 6px;
+                corner-shape: squircle;
+                background-color: rgba(255, 255, 255, 0.04);
+                overflow: hidden;
+                cursor: pointer;
+                touch-action: none;
+                -webkit-tap-highlight-color: transparent;
+            }
+
+            .gradient-color-input {
+                position: absolute;
+                width: 1px;
+                height: 1px;
+                opacity: 0;
+                pointer-events: none;
+            }
+
+            .controller._range .controller-widget {
+                position: relative;
+                height: 20px;
+                display: flex;
+                align-items: center;
+            }
+
+            .controller._range .range-track {
+                flex: 1;
+                height: 20px;
+                overflow: visible;
+                cursor: grab;
+            }
+
+            .controller._range .range-track._dragging {
+                cursor: grabbing;
+            }
+
+            .controller._range .range-fill {
+                left: 0;
+                width: 0;
+            }
+
+            .range-thumb {
+                position: absolute;
+                top: 50%;
+                width: 12px;
+                height: 12px;
+                margin-left: -6px;
+                margin-top: -6px;
+                border-radius: 50%;
+                background: var(--accent-color);
+                border: 1.5px solid rgba(255, 255, 255, 0.7);
+                box-sizing: border-box;
+                pointer-events: none;
+                z-index: 2;
+                cursor: grab;
             }
 
             :host(._theme-light) .pose2d-pad,
             :host(._theme-light) .pose3d-view,
-            :host(._theme-light) .angle-dial {
+            :host(._theme-light) .angle-dial,
+            :host(._theme-light) .joystick-pad,
+            :host(._theme-light) .bezier-pad,
+            :host(._theme-light) .gradient-bar {
                 border-color: rgba(0, 0, 0, 0.12);
                 background-color: rgba(0, 0, 0, 0.04);
             }
@@ -5554,12 +6845,20 @@ class DHGui {
 
             :host(._compact) .controller._pose2d .controller-widget,
             :host(._compact) .controller._pose3d .controller-widget,
-            :host(._compact) .controller._angle .controller-widget {
+            :host(._compact) .controller._angle .controller-widget,
+            :host(._compact) .controller._joystick .controller-widget,
+            :host(._compact) .controller._bezier .controller-widget,
+            :host(._compact) .controller._gradient .controller-widget {
                 min-height: 0;
             }
 
+            :host(._compact) .controller._range .controller-widget {
+                height: 16px;
+            }
+
             :host(._compact) .controller._int .slider-track,
-            :host(._compact) .controller._float .slider-track {
+            :host(._compact) .controller._float .slider-track,
+            :host(._compact) .controller._range .slider-track {
                 height: 16px;
                 border-radius: 4px;
             }
@@ -5675,7 +6974,7 @@ class DHGui {
                 for (const c of node.controllers) {
                     if (
                         c &&
-                        (c._type === 'pose2d' || c._type === 'pose3d' || c._type === 'angle') &&
+                        (c._type === 'pose2d' || c._type === 'pose3d' || c._type === 'angle' || c._type === 'joystick' || c._type === 'bezier' || c._type === 'gradient') &&
                         typeof c.updateDisplay === 'function'
                     ) {
                         c.updateDisplay();
@@ -6377,6 +7676,48 @@ class DHGui {
      */
     angle(name, value = 0) {
         return new AngleController(this, name, value);
+    }
+
+    /**
+     * Joystick pad (unit disk). Value: { x, y } in [-1, 1], clamped to circle.
+     * @param {string} name
+     * @param {{ x?: number, y?: number }} [value]
+     * @returns {JoystickController}
+     */
+    joystick(name, value = { x: 0, y: 0 }) {
+        return new JoystickController(this, name, value);
+    }
+
+    /**
+     * Cubic-bezier easing editor. Value: { x1, y1, x2, y2 } (CSS cubic-bezier).
+     * @param {string} name
+     * @param {{ x1?: number, y1?: number, x2?: number, y2?: number }} [value]
+     * @returns {BezierController}
+     */
+    bezier(name, value = { x1: 0.25, y1: 0.1, x2: 0.25, y2: 1 }) {
+        return new BezierController(this, name, value);
+    }
+
+    /**
+     * Dual-thumb range. Value: { min, max } within [boundMin, boundMax].
+     * @param {string} name
+     * @param {{ min?: number, max?: number }} [value]
+     * @param {number} [boundMin=0]
+     * @param {number} [boundMax=1]
+     * @returns {RangeController}
+     */
+    range(name, value = { min: 0.25, max: 0.75 }, boundMin = 0, boundMax = 1) {
+        return new RangeController(this, name, value, boundMin, boundMax);
+    }
+
+    /**
+     * Gradient stops editor. Value: [{ offset, color }, ...].
+     * @param {string} name
+     * @param {{ offset: number, color: string }[]} [value]
+     * @returns {GradientController}
+     */
+    gradient(name, value) {
+        return new GradientController(this, name, value);
     }
 
     /**

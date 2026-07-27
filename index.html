@@ -75,7 +75,7 @@
   <body>
     <div class="layout">
       <aside class="info">
-        <span class="badge">v1.12</span>
+        <span class="badge">v1.13</span>
         <h1>DHGui</h1>
         <p class="lead">
           A modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
@@ -84,7 +84,7 @@
 
         <h2>Features</h2>
         <ul class="features">
-          <li>Controllers: int, float, color, checkbox, select, button, text, image, canvas, pose2d, pose3d, angle</li>
+          <li>Controllers: int, float, color, checkbox, select, button, text, image, canvas, pose2d, pose3d, angle, joystick, bezier, range, gradient</li>
           <li>Nested folders with smooth expand/collapse animations</li>
           <li>Spotlight search over controllers and folders — fuzzy match, layout-agnostic typing, path hints</li>
           <li>Auto-generate UI from objects via <code>import()</code> and <code>connect()</code></li>
@@ -138,6 +138,13 @@ const color = gui.color('Background', '#2563eb');
 const aim = gui.pose2d('Aim', { x: 0.5, y: 0.5 });
 const orient = gui.pose3d('Orientation'); // quaternion { x, y, z, w }
 const heading = gui.angle('Heading', 0); // radians, 0 = +X, CCW
+const stick = gui.joystick('Stick', { x: 0.4, y: -0.2 });
+const ease = gui.bezier('Ease', { x1: 0.25, y1: 0.1, x2: 0.25, y2: 1 });
+const windowRange = gui.range('Range', { min: 0.2, max: 0.8 }, 0, 1);
+const ramp = gui.gradient('Gradient', [
+  { offset: 0, color: '#0f172a' },
+  { offset: 1, color: '#38bdf8' },
+]);
 
 speed.onChange((value) => {
   console.log('Speed:', value);
@@ -193,6 +200,10 @@ media.canvas(myCanvasElement);</code></pre>
           <li><code>pose2d(name, value?)</code> — 2D pad (10×10 grid + draggable point); value <code>{ x, y }</code> in <code>0..1</code>; live readout + animated reset</li>
           <li><code>pose3d(name, value?)</code> — orientation cube you can drag; value unit quaternion <code>{ x, y, z, w }</code>; live readout + animated reset</li>
           <li><code>angle(name, value?)</code> — angle dial (ray + handle); value radians in <code>[0, 2π)</code>, <code>0</code> = +X, CCW; UI shows degrees; live readout + animated reset</li>
+          <li><code>joystick(name, value?)</code> — joystick pad (unit disk); value <code>{ x, y }</code> in <code>[-1, 1]</code>, clamped to circle</li>
+          <li><code>bezier(name, value?)</code> — cubic-bezier easing editor; value <code>{ x1, y1, x2, y2 }</code> (CSS <code>cubic-bezier</code>)</li>
+          <li><code>range(name, value?, boundMin?, boundMax?)</code> — dual-thumb range; value <code>{ min, max }</code></li>
+          <li><code>gradient(name, value?)</code> — gradient stops <code>[{ offset, color }, …]</code>; drag / drag away to remove / double-click recolor / click empty to add (min 2 stops)</li>
         </ul>
 
         <h3>Folders</h3>

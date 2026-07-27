@@ -1,6 +1,6 @@
 # DHGui
 
-**v1.12** — a modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
+**v1.13** — a modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
 
 Drop in a single file, bind your settings object, and iterate in real time.
 
@@ -8,7 +8,7 @@ Drop in a single file, bind your settings object, and iterate in real time.
 
 ## Features
 
-- Controllers: `int`, `float`, `color`, `checkbox`, `select`, `button`, `text`, `image`, `canvas`, `pose2d`, `pose3d`, `angle`
+- Controllers: `int`, `float`, `color`, `checkbox`, `select`, `button`, `text`, `image`, `canvas`, `pose2d`, `pose3d`, `angle`, `joystick`, `bezier`, `range`, `gradient`
 - Nested folders with smooth expand / collapse
 - Spotlight search over controllers and folders (fuzzy match, layout-agnostic typing, path hints)
 - Auto-generate UI from objects via `import()` and `connect()`
@@ -46,6 +46,13 @@ const color = gui.color('Background', '#2563eb');
 const aim = gui.pose2d('Aim', { x: 0.5, y: 0.5 });
 const orient = gui.pose3d('Orientation'); // { x, y, z, w } quaternion
 const heading = gui.angle('Heading', 0); // radians, 0 = +X, CCW
+const stick = gui.joystick('Stick', { x: 0.4, y: -0.2 }); // unit disk
+const ease = gui.bezier('Ease', { x1: 0.25, y1: 0.1, x2: 0.25, y2: 1 });
+const band = gui.range('Range', { min: 0.2, max: 0.8 }, 0, 1);
+const ramp = gui.gradient('Gradient', [
+  { offset: 0, color: '#0f172a' },
+  { offset: 1, color: '#38bdf8' },
+]);
 
 speed.onChange((value) => {
   console.log('Speed:', value);
@@ -132,6 +139,10 @@ gui.toggleTheme(); // still available programmatically
 | `pose2d(name, value?)` | 2D pad on a 10×10 grid; value `{ x, y }` in `0..1` (live readout + animated reset) |
 | `pose3d(name, value?)` | Draggable orientation cube; value unit quaternion `{ x, y, z, w }` (live readout + animated reset) |
 | `angle(name, value?)` | Angle dial (ray + handle); value radians in `[0, 2π)`, `0` = +X, CCW; UI shows degrees (live readout + animated reset) |
+| `joystick(name, value?)` | Joystick pad (unit disk); value `{ x, y }` in `[-1, 1]`, clamped to circle |
+| `bezier(name, value?)` | Cubic-bezier easing editor; value `{ x1, y1, x2, y2 }` (CSS `cubic-bezier`) |
+| `range(name, value?, boundMin?, boundMax?)` | Dual-thumb range; value `{ min, max }` within bounds |
+| `gradient(name, value?)` | Gradient stops; value `[{ offset, color }, …]` (drag stops, drag away to remove, double-click to recolor, click empty to add; min 2 stops) |
 
 ### Folders
 
