@@ -15,7 +15,7 @@ Drop in a single file, bind your settings object, and iterate in real time.
 - Color detection for hex strings, packed ints (`0xRRGGBB`), and `{ r, g, b[, a] }`
 - Persist state with `exportJSON()`, `saveLocal()`, `loadLocal()`
 - Draggable panel, resizable width, shake gesture to toggle folders
-- Dark & light themes, style isolation via Shadow DOM
+- Dark & light themes (`theme: 'toggle' | 'dark' | 'light'`), style isolation via Shadow DOM
 - Viewport-fixed layout with a compact mode on narrow screens
 - Touch-friendly
 
@@ -31,6 +31,7 @@ import DHGui from './DHGui.js';
 const gui = new DHGui('Settings', document.body, {
   width: 280,
   searchEnabled: true,
+  theme: 'toggle', // 'toggle' | 'dark' | 'light'
 });
 gui.show();
 ```
@@ -72,7 +73,7 @@ media.canvas(myCanvasElement);
 
 ```js
 new DHGui(title?, container?, options?)
-// options defaults: { width: 280, searchEnabled: true, searchZIndex: 2147483000 }
+// options defaults: { width: 280, searchEnabled: true, searchZIndex: 2147483000, theme: 'toggle' }
 ```
 
 | Option | Default | Description |
@@ -80,6 +81,7 @@ new DHGui(title?, container?, options?)
 | `width` | `280` | Initial panel width (px) |
 | `searchEnabled` | `true` | Show search icon in the title bar |
 | `searchZIndex` | `2147483000` | `z-index` of the search overlay |
+| `theme` | `'toggle'` | `'toggle'` shows the theme button; `'dark'` / `'light'` lock a fixed theme |
 
 Passing a number as the third argument is still treated as `width` for compatibility.
 
@@ -96,6 +98,19 @@ Click the magnifier in the title bar (or call `openSearch()`):
 ```js
 gui.openSearch();
 gui.closeSearch();
+```
+
+### Theme
+
+```js
+// Default: show theme toggle in the title bar
+new DHGui('Debug', document.body, { theme: 'toggle' });
+
+// Fixed theme (no toggle button)
+new DHGui('Debug', document.body, { theme: 'dark' });
+new DHGui('Debug', document.body, { theme: 'light' });
+
+gui.toggleTheme(); // still available programmatically
 ```
 
 ### Controllers

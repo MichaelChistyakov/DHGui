@@ -90,7 +90,7 @@
           <li>Auto-generate UI from objects via <code>import()</code> and <code>connect()</code></li>
           <li>Export / persist state with <code>exportJSON()</code>, <code>saveLocal()</code>, <code>loadLocal()</code></li>
           <li>Draggable panel, resizable width, shake gesture to toggle folders</li>
-          <li>Dark &amp; light themes, style isolation via Shadow DOM</li>
+          <li>Dark &amp; light themes (<code>theme: 'toggle' | 'dark' | 'light'</code>), style isolation via Shadow DOM</li>
           <li>Viewport-fixed layout with a compact mode on narrow screens</li>
         </ul>
 
@@ -101,6 +101,7 @@
 const gui = new DHGui('Settings', document.body, {
   width: 280,
   searchEnabled: true,
+  theme: 'toggle', // 'toggle' | 'dark' | 'light'
 });
 gui.show();</code></pre>
 
@@ -118,6 +119,17 @@ gui.show();</code></pre>
 
 gui.openSearch();  // Spotlight overlay
 gui.closeSearch();</code></pre>
+
+        <h2>Theme</h2>
+        <p class="code-caption">
+          By default the title bar shows a theme toggle.
+          Pass <code>theme: 'dark'</code> or <code>theme: 'light'</code> to lock a fixed theme (no button).
+        </p>
+        <pre class="code-block"><code class="language-javascript">new DHGui('Debug', document.body, { theme: 'toggle' }); // default
+new DHGui('Debug', document.body, { theme: 'dark' });
+new DHGui('Debug', document.body, { theme: 'light' });
+
+gui.toggleTheme(); // still works from code</code></pre>
 
         <h2>Manual controllers</h2>
         <p class="code-caption">Add controls one by one and react to changes.</p>
@@ -157,10 +169,11 @@ media.canvas(myCanvasElement);</code></pre>
 
         <h3>Constructor</h3>
         <ul class="api">
-          <li><code>new DHGui(title?, container?, options?)</code> — create a panel (defaults: <code>'DHGui'</code>, <code>document.body</code>, <code>{ width: 280, searchEnabled: true, searchZIndex: 2147483000 }</code>)</li>
+          <li><code>new DHGui(title?, container?, options?)</code> — create a panel (defaults: <code>'DHGui'</code>, <code>document.body</code>, <code>{ width: 280, searchEnabled: true, searchZIndex: 2147483000, theme: 'toggle' }</code>)</li>
           <li><code>options.width</code> — initial panel width in pixels</li>
           <li><code>options.searchEnabled</code> — show search icon in the title bar (default <code>true</code>)</li>
           <li><code>options.searchZIndex</code> — <code>z-index</code> of the search overlay host</li>
+          <li><code>options.theme</code> — <code>'toggle'</code> (default, show theme button), or fixed <code>'dark'</code> / <code>'light'</code></li>
         </ul>
 
         <h3>Controllers</h3>

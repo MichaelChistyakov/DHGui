@@ -8,7 +8,7 @@
 DHGui - Modern GUI Panel Utility
 
 Usage:
-    const gui = new DHGui('Settings', document.body, { width: 280, searchEnabled: true, searchZIndex: 2147483000 });
+    const gui = new DHGui('Settings', document.body, { width: 280, searchEnabled: true, searchZIndex: 2147483000, theme: 'toggle' });
 
     // Manual controllers
     gui.int('Speed', 5, 0, 10);
@@ -665,6 +665,7 @@ class SearchOverlay {
         this.$closeBtn = document.createElement('button');
         this.$closeBtn.type = 'button';
         this.$closeBtn.classList.add('search-close');
+        this.$closeBtn.tabIndex = -1;
         this.$closeBtn.title = 'Close';
         this.$closeBtn.setAttribute('aria-label', 'Close search');
         this.$closeBtn.innerHTML = ICON_CLOSE;
@@ -2295,8 +2296,12 @@ class Folder {
         this.$title.classList.add('folder-title');
 
         // Create triangle icon
-        this.$triangle = document.createElement('div');
+        this.$triangle = document.createElement('button');
+        this.$triangle.type = 'button';
         this.$triangle.classList.add('triangle');
+        this.$triangle.tabIndex = -1;
+        this.$triangle.title = 'Toggle folder';
+        this.$triangle.setAttribute('aria-label', 'Toggle folder');
         this.$title.appendChild(this.$triangle);
 
         // Add title text (wrapped in span for text truncation)
@@ -2309,6 +2314,7 @@ class Folder {
         this.$copyBtn = document.createElement('button');
         this.$copyBtn.type = 'button';
         this.$copyBtn.classList.add('folder-copy');
+        this.$copyBtn.tabIndex = -1;
         this.$copyBtn.title = 'Copy folder data';
         this.$copyBtn.setAttribute('aria-label', 'Copy folder data');
         this.$copyBtn.innerHTML = ICON_FOLDER_COPY;
@@ -2936,8 +2942,9 @@ class DHGui {
      * @param {HTMLElement} container - Container element to append panel to (default: document.body)
      * @param {Object} [options] - Panel options
      * @param {number} [options.width=280] - Initial panel width in pixels
- * @param {boolean} [options.searchEnabled=true] - Show search icon in the title bar
+     * @param {boolean} [options.searchEnabled=true] - Show search icon in the title bar
      * @param {number} [options.searchZIndex=2147483000] - z-index of the search overlay host
+     * @param {'toggle'|'dark'|'light'} [options.theme='toggle'] - Theme mode: toggle button, or fixed dark/light
      */
     constructor(title = 'DHGui', container = document.body, options = {}) {
         if (typeof options === 'number') {
@@ -2951,7 +2958,17 @@ class DHGui {
         this._search = null;
         this._hidden = false;
         this._closed = true; // Panel starts collapsed
-        this._theme = 'dark'; // 'dark' or 'light'
+
+        const themeOpt = options.theme;
+        if (themeOpt === 'dark' || themeOpt === 'light') {
+            this._themeMode = themeOpt;
+            this._theme = themeOpt;
+            this._themeToggleEnabled = false;
+        } else {
+            this._themeMode = 'toggle';
+            this._theme = 'dark';
+            this._themeToggleEnabled = true;
+        }
         this.root = this; // Reference to root DHGui instance
         this.controllers = [];
         this.folders = [];
@@ -2960,6 +2977,9 @@ class DHGui {
         // Create DOM structure (host element)
         this.$el = document.createElement('div');
         this.$el.classList.add('dh-gui');
+        if (this._theme === 'light') {
+            this.$el.classList.add('_theme-light');
+        }
 
         // Create Shadow Root for style isolation
         this.shadowRoot = this.$el.attachShadow({ mode: 'closed' });
@@ -2976,10 +2996,17 @@ class DHGui {
         if (this._searchEnabled) {
             this.$title.classList.add('_has-search');
         }
+        if (this._themeToggleEnabled) {
+            this.$title.classList.add('_has-theme');
+        }
 
         // Create triangle icon
-        this.$triangle = document.createElement('div');
+        this.$triangle = document.createElement('button');
+        this.$triangle.type = 'button';
         this.$triangle.classList.add('triangle');
+        this.$triangle.tabIndex = -1;
+        this.$triangle.title = 'Toggle panel';
+        this.$triangle.setAttribute('aria-label', 'Toggle panel');
         this.$title.appendChild(this.$triangle);
 
         // Add title text (wrapped in span for text truncation)
@@ -2990,9 +3017,12 @@ class DHGui {
 
         // Optional search button
         if (this._searchEnabled) {
-            this.$searchToggle = document.createElement('div');
+            this.$searchToggle = document.createElement('button');
+            this.$searchToggle.type = 'button';
             this.$searchToggle.classList.add('title-icon', 'search-toggle');
+            this.$searchToggle.tabIndex = -1;
             this.$searchToggle.title = 'Search';
+            this.$searchToggle.setAttribute('aria-label', 'Search');
             this.$searchToggle.innerHTML = ICON_SEARCH;
             this.$searchToggle.addEventListener('click', (e) => {
                 e.stopPropagation();
@@ -3003,17 +3033,23 @@ class DHGui {
             this.$searchToggle = null;
         }
 
-        // Create theme toggle button
-        this.$themeToggle = document.createElement('div');
-        this.$themeToggle.classList.add('title-icon', 'theme-toggle');
-        this.$themeToggle.title = 'Switch to light theme';
-        this.$themeToggle.innerHTML = ICON_THEME;
-        this.$themeToggle.addEventListener('click', (e) => {
-            e.stopPropagation();
-            this.toggleTheme();
-        });
-
-        this.$title.appendChild(this.$themeToggle);
+        // Optional theme toggle button (hidden for fixed theme modes)
+        if (this._themeToggleEnabled) {
+            this.$themeToggle = document.createElement('button');
+            this.$themeToggle.type = 'button';
+            this.$themeToggle.classList.add('title-icon', 'theme-toggle');
+            this.$themeToggle.tabIndex = -1;
+            this.$themeToggle.title = 'Switch to light theme';
+            this.$themeToggle.setAttribute('aria-label', 'Switch to light theme');
+            this.$themeToggle.innerHTML = ICON_THEME;
+            this.$themeToggle.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.toggleTheme();
+            });
+            this.$title.appendChild(this.$themeToggle);
+        } else {
+            this.$themeToggle = null;
+        }
 
         // Create wrapper for content (to disable pointer-events during interactions)
         this.$wrapper = document.createElement('div');
@@ -3414,19 +3450,30 @@ class DHGui {
                 min-width: 0;
                 text-align: center;
                 padding-left: 28px;
+                padding-right: 8px;
+            }
+
+            .title._has-theme .title-text,
+            .title._has-search .title-text {
                 padding-right: 28px;
             }
 
-            .title._has-search .title-text {
+            .title._has-search._has-theme .title-text {
                 padding-right: 52px;
             }
 
             .title-icon {
+                appearance: none;
+                -webkit-appearance: none;
                 position: absolute;
                 top: 50%;
                 transform: translateY(-50%);
                 width: 22px;
                 height: 22px;
+                margin: 0;
+                padding: 0;
+                border: none;
+                background: transparent;
                 display: flex;
                 align-items: center;
                 justify-content: center;
@@ -3455,6 +3502,10 @@ class DHGui {
             }
 
             .search-toggle {
+                right: 8px;
+            }
+
+            .title._has-theme .search-toggle {
                 right: 32px;
             }
 
@@ -3463,11 +3514,18 @@ class DHGui {
             }
 
             .triangle {
+                appearance: none;
+                -webkit-appearance: none;
                 position: absolute;
                 top: 50%;
                 left: 8px;
                 width: 22px;
                 height: 22px;
+                margin: 0;
+                padding: 0;
+                border: none;
+                background: transparent;
+                color: inherit;
                 cursor: pointer;
                 transition: transform 0.15s ease-out;
                 /* will-change: transform; */
@@ -3988,11 +4046,19 @@ class DHGui {
             }
 
             .folder-title .triangle {
+                appearance: none;
+                -webkit-appearance: none;
                 position: absolute;
                 top: 50%;
                 left: 12px;
                 width: 10px;
                 height: 10px;
+                margin: 0;
+                padding: 0;
+                border: none;
+                background: transparent;
+                color: inherit;
+                cursor: pointer;
                 transition: transform 0.15s ease-out;
                 /* will-change: transform; */
                 transform: translateY(-50%);
@@ -4255,10 +4321,15 @@ class DHGui {
 
                 .title-text {
                     padding-left: 24px;
+                    padding-right: 6px;
+                }
+
+                .title._has-theme .title-text,
+                .title._has-search .title-text {
                     padding-right: 24px;
                 }
 
-                .title._has-search .title-text {
+                .title._has-search._has-theme .title-text {
                     padding-right: 46px;
                 }
 
@@ -4289,6 +4360,10 @@ class DHGui {
                 }
 
                 .search-toggle {
+                    right: 6px;
+                }
+
+                .title._has-theme .search-toggle {
                     right: 28px;
                 }
 
@@ -4439,11 +4514,17 @@ class DHGui {
         if (this._theme === 'dark') {
             this._theme = 'light';
             this.$el.classList.add('_theme-light');
-            this.$themeToggle.title = 'Switch to dark theme';
+            if (this.$themeToggle) {
+                this.$themeToggle.title = 'Switch to dark theme';
+                this.$themeToggle.setAttribute('aria-label', 'Switch to dark theme');
+            }
         } else {
             this._theme = 'dark';
             this.$el.classList.remove('_theme-light');
-            this.$themeToggle.title = 'Switch to light theme';
+            if (this.$themeToggle) {
+                this.$themeToggle.title = 'Switch to light theme';
+                this.$themeToggle.setAttribute('aria-label', 'Switch to light theme');
+            }
         }
         if (this._search && this._search.$host) {
             if (this._theme === 'light') {
@@ -4497,8 +4578,7 @@ class DHGui {
             }
             // Don't start panel drag from title icon buttons
             if (
-                e.target === this.$themeToggle ||
-                this.$themeToggle.contains(e.target) ||
+                (this.$themeToggle && (e.target === this.$themeToggle || this.$themeToggle.contains(e.target))) ||
                 (this.$searchToggle && (e.target === this.$searchToggle || this.$searchToggle.contains(e.target)))
             ) {
                 return;
