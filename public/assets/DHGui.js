@@ -620,6 +620,10 @@ class SearchOverlay {
 
         this.$backdropScrim = document.createElement('div');
         this.$backdropScrim.classList.add('backdrop-scrim');
+        // Smooth scrim fade (background blur + transparency).
+        // Note: CSS already transitions background-color; we extend it with opacity.
+        this.$backdropScrim.style.opacity = '0';
+        this.$backdropScrim.style.transition = 'background-color 0.22s ease, opacity 0.22s ease';
         this.$backdrop.appendChild(this.$backdropScrim);
 
         this.$dialog = document.createElement('div');
@@ -1085,9 +1089,11 @@ class SearchOverlay {
         this._syncViewport();
 
         this.$host.classList.remove('_open', '_closing');
+        this.$backdropScrim.style.opacity = '0';
         void this.$host.offsetWidth;
         requestAnimationFrame(() => {
             this.$host.classList.add('_open');
+            this.$backdropScrim.style.opacity = '1';
             this.$input.focus({ preventScroll: true });
             this._syncViewport();
         });
@@ -1098,6 +1104,7 @@ class SearchOverlay {
         this._open = false;
         this.$host.classList.remove('_open');
         this.$host.classList.add('_closing');
+        this.$backdropScrim.style.opacity = '0';
         document.removeEventListener('keydown', this._onKeyDown, true);
         if (window.visualViewport) {
             window.visualViewport.removeEventListener('resize', this._onViewportChange);
