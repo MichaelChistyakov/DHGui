@@ -30,7 +30,7 @@ import DHGui from './DHGui.js';
 
 const gui = new DHGui('Settings', document.body, {
   width: 280,
-  allowSearch: true,
+  searchEnabled: true,
 });
 gui.show();
 ```
@@ -72,13 +72,13 @@ media.canvas(myCanvasElement);
 
 ```js
 new DHGui(title?, container?, options?)
-// options defaults: { width: 280, allowSearch: true, searchZIndex: 2147483000 }
+// options defaults: { width: 280, searchEnabled: true, searchZIndex: 2147483000 }
 ```
 
 | Option | Default | Description |
 | --- | --- | --- |
 | `width` | `280` | Initial panel width (px) |
-| `allowSearch` | `true` | Show search icon in the title bar |
+| `searchEnabled` | `true` | Show search icon in the title bar |
 | `searchZIndex` | `2147483000` | `z-index` of the search overlay |
 
 Passing a number as the third argument is still treated as `width` for compatibility.

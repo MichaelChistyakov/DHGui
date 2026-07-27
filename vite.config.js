@@ -1,7 +1,15 @@
 import { defineConfig } from 'vite'
+import { appLoaderPlugin } from './vite-plugins/app-loader.mjs'
 
 export default defineConfig({
   base: './',
+  plugins: [
+    appLoaderPlugin({
+      base: './',
+      js: 'assets/index.js',
+      css: 'assets/index.css',
+    }),
+  ],
   build: {
     rollupOptions: {
       output: {

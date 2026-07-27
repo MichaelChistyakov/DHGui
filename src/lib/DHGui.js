@@ -8,7 +8,7 @@
 DHGui - Modern GUI Panel Utility
 
 Usage:
-    const gui = new DHGui('Settings', document.body, { width: 280, allowSearch: true, searchZIndex: 2147483000 });
+    const gui = new DHGui('Settings', document.body, { width: 280, searchEnabled: true, searchZIndex: 2147483000 });
 
     // Manual controllers
     gui.int('Speed', 5, 0, 10);
@@ -2839,7 +2839,7 @@ class DHGui {
      * @param {HTMLElement} container - Container element to append panel to (default: document.body)
      * @param {Object} [options] - Panel options
      * @param {number} [options.width=280] - Initial panel width in pixels
-     * @param {boolean} [options.allowSearch=true] - Show search icon in the title bar
+ * @param {boolean} [options.searchEnabled=true] - Show search icon in the title bar
      * @param {number} [options.searchZIndex=2147483000] - z-index of the search overlay host
      */
     constructor(title = 'DHGui', container = document.body, options = {}) {
@@ -2849,7 +2849,10 @@ class DHGui {
         this._title = title;
         this._container = container;
         this._width = options.width !== undefined ? options.width : 280;
-        this._allowSearch = options.allowSearch !== false;
+        // New option name: searchEnabled. Keep allowSearch as backward-compatible fallback.
+        this._allowSearch = options.searchEnabled !== undefined
+            ? options.searchEnabled
+            : (options.allowSearch !== undefined ? options.allowSearch : true);
         this._searchZIndex = options.searchZIndex !== undefined ? options.searchZIndex : 2147483000;
         this._search = null;
         this._hidden = false;

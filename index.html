@@ -100,7 +100,7 @@
 
 const gui = new DHGui('Settings', document.body, {
   width: 280,
-  allowSearch: true,
+  searchEnabled: true,
 });
 gui.show();</code></pre>
 
@@ -112,7 +112,7 @@ gui.show();</code></pre>
           Enter expands ancestors, scrolls the target into view, and highlights it.
         </p>
         <pre class="code-block"><code class="language-javascript">const gui = new DHGui('Debug', document.body, {
-  allowSearch: true,
+  searchEnabled: true,
   searchZIndex: 99999,
 });
 
@@ -157,9 +157,9 @@ media.canvas(myCanvasElement);</code></pre>
 
         <h3>Constructor</h3>
         <ul class="api">
-          <li><code>new DHGui(title?, container?, options?)</code> — create a panel (defaults: <code>'DHGui'</code>, <code>document.body</code>, <code>{ width: 280, allowSearch: true, searchZIndex: 2147483000 }</code>)</li>
+          <li><code>new DHGui(title?, container?, options?)</code> — create a panel (defaults: <code>'DHGui'</code>, <code>document.body</code>, <code>{ width: 280, searchEnabled: true, searchZIndex: 2147483000 }</code>)</li>
           <li><code>options.width</code> — initial panel width in pixels</li>
-          <li><code>options.allowSearch</code> — show search icon in the title bar (default <code>true</code>)</li>
+          <li><code>options.searchEnabled</code> — show search icon in the title bar (default <code>true</code>)</li>
           <li><code>options.searchZIndex</code> — <code>z-index</code> of the search overlay host</li>
         </ul>
 
@@ -193,7 +193,7 @@ media.canvas(myCanvasElement);</code></pre>
           <li><code>expandAll()</code> / <code>collapseAll()</code> — recursively open or close all folders</li>
           <li><code>constrainToViewport(immediate?)</code> — keep the panel inside the viewport (DHGui only)</li>
           <li><code>toggleTheme()</code> — switch dark / light theme (DHGui only)</li>
-          <li><code>openSearch()</code> / <code>closeSearch()</code> — Spotlight search overlay (DHGui only; requires <code>allowSearch</code>)</li>
+          <li><code>openSearch()</code> / <code>closeSearch()</code> — Spotlight search overlay (DHGui only; requires <code>searchEnabled</code>)</li>
         </ul>
 
         <h3>Data &amp; lifecycle</h3>
