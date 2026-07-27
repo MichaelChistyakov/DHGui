@@ -6003,6 +6003,13 @@ class DHGui {
                 this.$el.classList.remove('_resizing');
                 this._syncCompactMode();
 
+                // Width/compact density can change panel height — keep it inside the viewport.
+                requestAnimationFrame(() => {
+                    if (!this._hidden) {
+                        this.constrainToViewport();
+                    }
+                });
+
                 // Remove document listeners when resizing stops
                 document.removeEventListener('mousemove', resize);
                 document.removeEventListener('touchmove', resize);
