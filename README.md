@@ -9,6 +9,9 @@ Drop in a single file, bind your settings object, and iterate in real time.
 ## Features
 
 - Controllers: `int`, `float`, `color`, `checkbox`, `select`, `button`, `text`, `image`, `canvas`, `pose2d`, `pose3d`, `angle`, `joystick`, `bezier`, `range`, `gradient`
+- Status marks (`NEW` / `EXPERIMENTAL` / `ESSENTIAL` / `DANGEROUS`) with line icons next to the label
+- Lock / unlock controllers (dimmed, non-interactive)
+- Native hover tooltips via `title()`
 - Nested folders with smooth expand / collapse
 - Spotlight search over controllers and folders (fuzzy match, layout-agnostic typing, path hints)
 - Auto-generate UI from objects via `import()` and `connect()`
@@ -54,9 +57,12 @@ const ramp = gui.gradient('Gradient', [
   { offset: 1, color: '#38bdf8' },
 ]);
 
-speed.onChange((value) => {
-  console.log('Speed:', value);
-});
+speed
+  .markAs(DHGui.EXPERIMENTAL)
+  .title('Playback speed multiplier')
+  .onChange((value) => {
+    console.log('Speed:', value);
+  });
 
 gui.button('Reset', () => gui.reset());
 ```
@@ -161,9 +167,41 @@ gui.toggleTheme(); // still available programmatically
 
 `import` · `connect` · `exportJSON` · `loadJSON` · `saveLocal` · `loadLocal` · `reset` · `clear` · `destroy`
 
-### Controller / Folder instance
+### Controller instance
 
-`value()` · `name()` · `title()` · `min()` / `max()` · `onChange()` · `propertyKey()` · `highlight()` · `show()` / `hide()` · `reset()` · `destroy()` · `updateDisplay()`
+| Method | Description |
+| --- | --- |
+| `value()` | Get / set value |
+| `name()` | Get / set label |
+| `title(text?)` | Native browser tooltip on hover (`null` / `''` clears) |
+| `min()` / `max()` | Range bounds (where applicable) |
+| `onChange(handler)` | Fired when the value changes |
+| `markAs(flag)` | Status icon left of the name |
+| `lock()` / `unlock()` / `locked(bool?)` | Dim + disable interaction |
+| `propertyKey()` | Bound property key (search) |
+| `highlight()` | Brief pulse highlight |
+| `show()` / `hide()` | Visibility |
+| `reset()` | Restore initial value |
+| `destroy()` | Remove from panel |
+| `updateDisplay()` | Force visual refresh |
+
+### Marks & lock
+
+```js
+controller.markAs(DHGui.NEW)          // 1 — outline star
+controller.markAs(DHGui.EXPERIMENTAL) // 2 — warning triangle
+controller.markAs(DHGui.ESSENTIAL)    // 3 — bang
+controller.markAs(DHGui.DANGEROUS)    // 4 — bomb
+controller.markAs(DHGui.NONE)         // 0 — clear
+
+controller.title('What this control does')
+
+controller.lock()    // dimmed + non-interactive
+controller.unlock()
+controller.locked()  // getter / setter
+```
+
+Icon colors follow the active theme (dark / light).
 
 ## This repository
 

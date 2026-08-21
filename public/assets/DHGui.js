@@ -52,6 +52,8 @@ Usage:
     controller.value(10) // Set value
     controller.value() // Get value
     controller.onChange((value) => { console.log(value); })
+    controller.markAs(DHGui.EXPERIMENTAL) // NEW / EXPERIMENTAL / ESSENTIAL / DANGEROUS / NONE
+    controller.lock() / controller.unlock()
     controller.show() / controller.hide()
     controller.destroy()
     controller.reset() // Reset to initial value
@@ -86,6 +88,35 @@ const ICON_THEME =
 /** Copy icon for folder headers. */
 const ICON_FOLDER_COPY =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true" shape-rendering="geometricPrecision"><path d="M5.5 2A1.5 1.5 0 0 0 4 3.5V4h-.5A1.5 1.5 0 0 0 2 5.5v7A1.5 1.5 0 0 0 3.5 14h7a1.5 1.5 0 0 0 1.5-1.5V12h.5A1.5 1.5 0 0 0 14 10.5v-7A1.5 1.5 0 0 0 12.5 2h-7zM5 3.5a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5H12V5.5A1.5 1.5 0 0 0 10.5 4H5v-.5zM3.5 5h7a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5h-7a.5.5 0 0 1-.5-.5v-7a.5.5 0 0 1 .5-.5z"/></svg>';
+
+/** Controller mark: NEW (outline star). */
+const ICON_MARK_NEW =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2 L9.55 6.1 L13.8 6.55 L10.55 9.35 L11.45 13.5 L8 11.4 L4.55 13.5 L5.45 9.35 L2.2 6.55 L6.45 6.1 Z"/></svg>';
+
+/** Controller mark: EXPERIMENTAL (outline warning triangle). */
+const ICON_MARK_EXPERIMENTAL =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.4 L14.2 13.2 H1.8 Z"/><path d="M8 6.4 V9.6"/><circle cx="8" cy="11.5" r="0.55" fill="currentColor" stroke="none"/></svg>';
+
+/** Controller mark: ESSENTIAL (outline bang). */
+const ICON_MARK_ESSENTIAL =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 2.6 V10"/><circle cx="8" cy="12.6" r="0.7" fill="currentColor" stroke="none"/></svg>';
+
+/** Controller mark: DANGEROUS (outline bomb). */
+const ICON_MARK_DANGEROUS =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.4" cy="9.2" r="4"/><path d="M10.1 6.4 L12.2 4.3"/><path d="M12.2 4.3 L13.1 3.1 M12.2 4.3 L13.4 4.9 M12.2 4.3 L11.4 3.1"/></svg>';
+
+/** @type {Record<number, { className: string|null, icon: string|null, title: string|null }>} */
+const CONTROLLER_MARKS = {
+    0: { className: null, icon: null, title: null },
+    1: { className: '_mark-new', icon: ICON_MARK_NEW, title: 'New' },
+    2: { className: '_mark-experimental', icon: ICON_MARK_EXPERIMENTAL, title: 'Experimental' },
+    3: { className: '_mark-essential', icon: ICON_MARK_ESSENTIAL, title: 'Essential' },
+    4: { className: '_mark-dangerous', icon: ICON_MARK_DANGEROUS, title: 'Dangerous' },
+};
+
+const CONTROLLER_MARK_CLASSES = Object.values(CONTROLLER_MARKS)
+    .map((m) => m.className)
+    .filter(Boolean);
 
 /**
  * Animates object properties via requestAnimationFrame.
@@ -1730,6 +1761,8 @@ class Controller {
         this._initialValue = value; // Store initial value for reset
         this._type = type;
         this._hidden = false;
+        this._locked = false;
+        this._mark = 0;
         this._onChange = null;
         this._min = undefined;
         this._max = undefined;
@@ -1741,7 +1774,18 @@ class Controller {
 
         this.$name = document.createElement('div');
         this.$name.classList.add('controller-name');
-        this.$name.textContent = name;
+
+        this.$mark = document.createElement('span');
+        this.$mark.classList.add('controller-mark');
+        this.$mark.hidden = true;
+        this.$mark.setAttribute('aria-hidden', 'true');
+
+        this.$nameText = document.createElement('span');
+        this.$nameText.classList.add('controller-name-text');
+        this.$nameText.textContent = name;
+
+        this.$name.appendChild(this.$mark);
+        this.$name.appendChild(this.$nameText);
 
         this.$widget = document.createElement('div');
         this.$widget.classList.add('controller-widget');
@@ -1761,7 +1805,7 @@ class Controller {
     name(value) {
         if (value !== undefined) {
             this._name = value;
-            this.$name.textContent = value;
+            this.$nameText.textContent = value;
             return this;
         }
         return this._name;
@@ -1870,6 +1914,69 @@ class Controller {
             this._highlightTimer = null;
         }, 1500);
         return this;
+    }
+
+    /**
+     * Gets or sets a status mark shown as an icon left of the name.
+     * Use DHGui.NONE / NEW / EXPERIMENTAL / ESSENTIAL / DANGEROUS.
+     * @param {number} [mark]
+     * @returns {number|Controller}
+     */
+    markAs(mark) {
+        if (mark === undefined) return this._mark;
+        const next = Number(mark);
+        this._mark = Number.isFinite(next) && next > 0 ? Math.floor(next) : 0;
+        this._updateMarkDisplay();
+        return this;
+    }
+
+    _updateMarkDisplay() {
+        for (const cls of CONTROLLER_MARK_CLASSES) {
+            this.$el.classList.remove(cls);
+        }
+        const meta = CONTROLLER_MARKS[this._mark] || CONTROLLER_MARKS[0];
+        if (!meta || !meta.icon) {
+            this.$mark.hidden = true;
+            this.$mark.innerHTML = '';
+            this.$mark.removeAttribute('title');
+            return;
+        }
+        if (meta.className) this.$el.classList.add(meta.className);
+        this.$mark.hidden = false;
+        this.$mark.innerHTML = meta.icon;
+        this.$mark.title = meta.title || '';
+    }
+
+    /**
+     * Locks the controller: dimmed and non-interactive.
+     * @returns {Controller}
+     */
+    lock() {
+        this._locked = true;
+        this.$el.classList.add('_locked');
+        this.$el.setAttribute('aria-disabled', 'true');
+        return this;
+    }
+
+    /**
+     * Unlocks the controller.
+     * @returns {Controller}
+     */
+    unlock() {
+        this._locked = false;
+        this.$el.classList.remove('_locked');
+        this.$el.removeAttribute('aria-disabled');
+        return this;
+    }
+
+    /**
+     * Gets or sets the locked state.
+     * @param {boolean} [value]
+     * @returns {boolean|Controller}
+     */
+    locked(value) {
+        if (value === undefined) return this._locked;
+        return value ? this.lock() : this.unlock();
     }
 
     /**
@@ -5880,6 +5987,16 @@ class DHGui {
                 transition: background-color 0.05s ease;
             }
 
+            .controller._locked {
+                opacity: 0.42;
+                pointer-events: none;
+                cursor: default;
+            }
+
+            .controller._locked:hover {
+                background-color: transparent;
+            }
+
             .controller._button {
                 padding: 0;
             }
@@ -5889,9 +6006,54 @@ class DHGui {
                 min-width: 100px;
                 padding-right: 8px;
                 font-size: 12px;
+                display: flex;
+                align-items: center;
                 white-space: nowrap;
                 overflow: hidden;
+            }
+
+            .controller-name-text {
+                min-width: 0;
+                overflow: hidden;
                 text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+
+            .controller-mark {
+                flex: 0 0 auto;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 12px;
+                height: 12px;
+                margin-right: 5px;
+                line-height: 0;
+            }
+
+            .controller-mark[hidden] {
+                display: none;
+            }
+
+            .controller-mark svg {
+                width: 12px;
+                height: 12px;
+                display: block;
+            }
+
+            .controller._mark-new .controller-mark {
+                color: #38bdf8;
+            }
+
+            .controller._mark-experimental .controller-mark {
+                color: #facc15;
+            }
+
+            .controller._mark-essential .controller-mark {
+                color: #4ade80;
+            }
+
+            .controller._mark-dangerous .controller-mark {
+                color: #f87171;
             }
 
             .controller-widget {
@@ -6592,6 +6754,26 @@ class DHGui {
 
             :host(._theme-light) .controller:hover {
                 background-color: rgba(0, 0, 0, 0.05);
+            }
+
+            :host(._theme-light) .controller._locked:hover {
+                background-color: transparent;
+            }
+
+            :host(._theme-light) .controller._mark-new .controller-mark {
+                color: #0284c7;
+            }
+
+            :host(._theme-light) .controller._mark-experimental .controller-mark {
+                color: #ca8a04;
+            }
+
+            :host(._theme-light) .controller._mark-essential .controller-mark {
+                color: #16a34a;
+            }
+
+            :host(._theme-light) .controller._mark-dangerous .controller-mark {
+                color: #dc2626;
             }
 
             :host(._theme-light) .controller input[type="number"],
@@ -8249,5 +8431,11 @@ class DHGui {
         return this;
     }
 }
+
+DHGui.NONE = 0;
+DHGui.NEW = 1;
+DHGui.EXPERIMENTAL = 2;
+DHGui.ESSENTIAL = 3;
+DHGui.DANGEROUS = 4;
 
 export default DHGui;
