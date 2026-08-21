@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local FTP incremental upload cache
+.dist-md5-prev.json
+
