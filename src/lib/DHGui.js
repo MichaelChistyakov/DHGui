@@ -4602,6 +4602,7 @@ class Folder {
         this.$copyBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
+            e.stopImmediatePropagation();
             this.copyData();
         });
         this.$title.appendChild(this.$copyBtn);
@@ -4723,9 +4724,14 @@ class Folder {
      * @returns {boolean}
      */
     copyData() {
-        const data = this.getDataObject();
-        const text = Utils.formatJsDataValue(data);
+        let text = '{}';
+        try {
+            text = Utils.formatJsDataValue(this.getDataObject());
+        } catch {
+            return false;
+        }
         const done = () => {
+            if (!this.$copyBtn) return;
             this.$copyBtn.classList.add('_copied');
             this.$copyBtn.title = 'Copied!';
             window.setTimeout(() => {
@@ -4734,33 +4740,39 @@ class Folder {
             }, 900);
         };
 
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(done).catch(() => {
-                this._copyDataFallback(text, done);
-            });
+        // Sync copy while the click is still a user gesture. Async clipboard.writeText
+        // often rejects from a closed shadow root / unfocused canvas, and a .catch()
+        // fallback is too late for execCommand.
+        const syncOk = this._copyDataFallback(text);
+        if (syncOk) {
+            done();
             return true;
         }
-        return this._copyDataFallback(text, done);
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(() => {});
+            return true;
+        }
+        return false;
     }
 
     /**
      * @param {string} text
-     * @param {() => void} [onDone]
      * @returns {boolean}
      */
-    _copyDataFallback(text, onDone) {
+    _copyDataFallback(text) {
         try {
+            const host = this.root?.shadowRoot || document.body;
             const ta = document.createElement('textarea');
             ta.value = text;
             ta.setAttribute('readonly', '');
-            ta.style.position = 'fixed';
-            ta.style.left = '-9999px';
-            document.body.appendChild(ta);
+            ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;';
+            host.appendChild(ta);
+            ta.focus();
             ta.select();
+            ta.setSelectionRange(0, text.length);
             const ok = document.execCommand('copy');
-            document.body.removeChild(ta);
-            if (ok && onDone) onDone();
-            return ok;
+            host.removeChild(ta);
+            return !!ok;
         } catch {
             return false;
         }
