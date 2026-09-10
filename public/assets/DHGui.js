@@ -51,6 +51,7 @@ Usage:
     const controller = gui.int('Value', 5);
     controller.value(10) // Set value
     controller.value() // Get value
+    controller.decimals(3) // Float display/step precision (thousandths)
     controller.onChange((value) => { console.log(value); })
     controller.markAs(DHGui.EXPERIMENTAL) // NEW / EXPERIMENTAL / ESSENTIAL / DANGEROUS / NONE
     controller.lock() / controller.unlock()
@@ -64,6 +65,8 @@ Usage:
     // Shake panel horizontally to toggle all folders
     // Fixed to the viewport (does not scroll with the page)
     // Touch-friendly; compact layout on narrow screens
+    // Shift+drag slider = fine step (matches float decimals / int ±1)
+    // Shift+drag pose3d cube = fine rotation
 */
 
 /** Absolute minimum panel width (px). */
@@ -72,6 +75,8 @@ const MIN_WIDTH = 148;
 const COMPACT_MAX_WIDTH = 640;
 /** Panel width at/below which compact density is enabled on a wide viewport. */
 const COMPACT_PANEL_WIDTH = 240;
+/** Shift+drag on a slider: mouse pixels per one control step (e.g. 0.001). */
+const SLIDER_FINE_PX_PER_STEP = 7;
 
 /** Magnifying-glass icon for the title search button. */
 const ICON_SEARCH =
@@ -2108,11 +2113,21 @@ class IntController extends Controller {
         this.$input.value = value;
 
         this.$input.addEventListener('input', () => {
-            let val = parseInt(this.$input.value);
-            if (isNaN(val)) val = this._value;
+            const raw = String(this.$input.value ?? '').trim();
+            // Allow clearing / partial int edits without snapping back.
+            if (raw === '' || raw === '-' || raw === '+') return;
+            let val = parseInt(raw, 10);
+            if (!Number.isFinite(val)) return;
             if (this._min !== undefined) val = Math.max(val, this._min);
             if (this._max !== undefined) val = Math.min(val, this._max);
-            this.value(val);
+            if (val === this._value) return;
+            this._value = val;
+            this._callOnChange();
+            if (this._min !== undefined && this._max !== undefined && this.$sliderFill) {
+                const range = this._max - this._min;
+                const percentage = range > 0 ? ((this._value - this._min) / range) * 100 : 0;
+                this.$sliderFill.style.width = Math.max(0, Math.min(100, percentage)) + '%';
+            }
         });
 
         this.$input.addEventListener('keydown', (e) => {
@@ -2128,6 +2143,11 @@ class IntController extends Controller {
         });
 
         this.$input.addEventListener('blur', () => {
+            let val = parseInt(String(this.$input.value ?? '').trim(), 10);
+            if (!Number.isFinite(val)) val = this._value;
+            if (this._min !== undefined) val = Math.max(val, this._min);
+            if (this._max !== undefined) val = Math.min(val, this._max);
+            this.value(val);
             this.$input.style.display = 'none';
             this.$sliderTrack.style.display = '';
             this.$inputButton.style.display = '';
@@ -2150,48 +2170,33 @@ class IntController extends Controller {
         let isDragging = false;
         let hasMoved = false;
         let startX, startValue;
+        let fineMode = false;
         const dragThreshold = 3; // Minimum movement to consider it a drag
-        const clickDelay = 200; // Delay before changing value on click (to allow double-click)
 
         const startDrag = (e) => {
-            // Prevent event bubbling
             e.stopPropagation();
             isDragging = true;
             hasMoved = false;
             const { x: clientX } = Utils.getPointerClient(e);
             startX = clientX;
             startValue = this._value;
+            fineMode = !!e.shiftKey;
 
-            // Immediately update visual fill and value based on mouse position
-            const rect = this.$sliderTrack.getBoundingClientRect();
-            const clickX = clientX - rect.left;
-            const trackWidth = rect.width;
-            const percentage = Math.max(0, Math.min(1, clickX / trackWidth));
+            this.$sliderFill.style.transition = 'none';
 
-            if (this._min !== undefined && this._max !== undefined) {
-                // Disable transition for instant visual feedback
-                this.$sliderFill.style.transition = 'none';
-                // Update visual fill immediately to show position under mouse
+            if (!fineMode && this._min !== undefined && this._max !== undefined) {
+                const rect = this.$sliderTrack.getBoundingClientRect();
+                const clickX = clientX - rect.left;
+                const trackWidth = Math.max(1, rect.width);
+                const percentage = Math.max(0, Math.min(1, clickX / trackWidth));
                 this.$sliderFill.style.width = Math.max(0, Math.min(100, percentage * 100)) + '%';
 
-                // Immediately set value on click (no delay)
-                const min = this._min !== undefined ? this._min : -100;
-                const max = this._max !== undefined ? this._max : 100;
-                const range = max - min;
-                let newValue = min + (percentage * range);
-
-                if (this.constructor.name === 'IntController') {
-                    newValue = Math.round(newValue);
-                }
-
-                if (this._min !== undefined) newValue = Math.max(newValue, this._min);
-                if (this._max !== undefined) newValue = Math.min(newValue, this._max);
-
+                let newValue = Math.round(this._min + percentage * (this._max - this._min));
+                newValue = Math.max(this._min, Math.min(this._max, newValue));
                 this.value(newValue);
                 startValue = newValue;
             }
 
-            // Add document listeners only when dragging starts
             document.addEventListener('mousemove', drag);
             document.addEventListener('touchmove', drag, { passive: false });
             document.addEventListener('mouseup', stopDrag);
@@ -2204,40 +2209,47 @@ class IntController extends Controller {
         const drag = (e) => {
             if (!isDragging) return;
 
-            hasMoved = true;
-
             const { x: clientX } = Utils.getPointerClient(e);
-            const rect = this.$sliderTrack.getBoundingClientRect();
-            const clickX = clientX - rect.left;
-            const trackWidth = rect.width;
-            const percentage = Math.max(0, Math.min(1, clickX / trackWidth));
-
-            const min = this._min !== undefined ? this._min : -100;
-            const max = this._max !== undefined ? this._max : 100;
-            const range = max - min;
-            let newValue = min + (percentage * range);
-
-            if (this.constructor.name === 'IntController') {
-                newValue = Math.round(newValue);
+            const shift = !!e.shiftKey;
+            if (shift !== fineMode) {
+                fineMode = shift;
+                startX = clientX;
+                startValue = this._value;
             }
 
-            if (this._min !== undefined) newValue = Math.max(newValue, this._min);
-            if (this._max !== undefined) newValue = Math.min(newValue, this._max);
+            if (fineMode) {
+                const deltaX = clientX - startX;
+                if (Math.abs(deltaX) > dragThreshold) hasMoved = true;
+                const steps = Math.round(deltaX / SLIDER_FINE_PX_PER_STEP);
+                let newValue = Math.round(startValue + steps);
+                if (this._min !== undefined) newValue = Math.max(newValue, this._min);
+                if (this._max !== undefined) newValue = Math.min(newValue, this._max);
+                this.value(newValue);
+            } else {
+                hasMoved = true;
+                const rect = this.$sliderTrack.getBoundingClientRect();
+                const clickX = clientX - rect.left;
+                const trackWidth = Math.max(1, rect.width);
+                const percentage = Math.max(0, Math.min(1, clickX / trackWidth));
+                const min = this._min !== undefined ? this._min : -100;
+                const max = this._max !== undefined ? this._max : 100;
+                let newValue = Math.round(min + percentage * (max - min));
+                if (this._min !== undefined) newValue = Math.max(newValue, this._min);
+                if (this._max !== undefined) newValue = Math.min(newValue, this._max);
+                this.value(newValue);
+            }
 
-            this.value(newValue);
             e.preventDefault();
         };
 
         const stopDrag = (e) => {
             if (isDragging) {
                 isDragging = false;
-                // If user didn't move, restore fill to current value
+                fineMode = false;
                 if (!hasMoved && this.$sliderFill) {
-                    // Restore transition and update display to correct value
                     this.$sliderFill.style.transition = '';
                     this.updateDisplay();
                 }
-                // Reset hasMoved after a short delay to allow click handler to check it
                 if (hasMoved && e) {
                     e.preventDefault();
                     e.stopPropagation();
@@ -2248,7 +2260,6 @@ class IntController extends Controller {
                     hasMoved = false;
                 }
 
-                // Remove document listeners when dragging stops
                 document.removeEventListener('mousemove', drag);
                 document.removeEventListener('touchmove', drag);
                 document.removeEventListener('mouseup', stopDrag);
@@ -2270,7 +2281,13 @@ class IntController extends Controller {
             // Don't add transition here - it's handled in reset() and removed in startDrag()
             this.$sliderFill.style.width = Math.max(0, Math.min(100, percentage)) + '%';
         }
-        this.$input.value = this._value;
+        const editing =
+            this.$input &&
+            this.$input.style.display !== 'none' &&
+            document.activeElement === this.$input;
+        if (!editing) {
+            this.$input.value = this._value;
+        }
 
         // Update value display if it exists
         if (this.$valueDisplay) {
@@ -2290,6 +2307,7 @@ class FloatController extends Controller {
         this._min = min;
         this._max = max;
         this._decimals = 2;
+        this._step = 0.01;
 
         // Create slider (track with fill)
         this.$sliderTrack = document.createElement('div');
@@ -2353,11 +2371,20 @@ class FloatController extends Controller {
         this.$input.value = value;
 
         this.$input.addEventListener('input', () => {
-            let val = parseFloat(this.$input.value);
-            if (isNaN(val)) val = this._value;
+            // Don't reformat while typing — empty / "0." / "-" must stay editable.
+            const raw = this.$input.value;
+            if (!FloatController._isCompleteFloat(raw)) return;
+            let val = parseFloat(String(raw).replace(',', '.'));
+            if (!Number.isFinite(val)) return;
             if (this._min !== undefined) val = Math.max(val, this._min);
             if (this._max !== undefined) val = Math.min(val, this._max);
-            this.value(val);
+            if (val === this._value) {
+                this._syncSliderFill();
+                return;
+            }
+            this._value = val;
+            this._callOnChange();
+            this._syncSliderFill();
         });
 
         this.$input.addEventListener('keydown', (e) => {
@@ -2373,6 +2400,7 @@ class FloatController extends Controller {
         });
 
         this.$input.addEventListener('blur', () => {
+            this._commitFloatInput();
             this.$input.style.display = 'none';
             this.$sliderTrack.style.display = '';
             this.$inputButton.style.display = '';
@@ -2391,52 +2419,135 @@ class FloatController extends Controller {
         this.updateDisplay();
     }
 
+    /**
+     * True when the field is a complete float (not empty / "-" / "0." mid-edit).
+     * @param {string} raw
+     */
+    static _isCompleteFloat(raw) {
+        const s = String(raw ?? '').trim().replace(',', '.');
+        if (s === '' || s === '-' || s === '+' || s === '.' || s === '-.' || s === '+.') {
+            return false;
+        }
+        // Trailing decimal while typing: "0." / "-12."
+        if (/^[+-]?\d+\.$/.test(s)) return false;
+        return Number.isFinite(parseFloat(s));
+    }
+
+    _commitFloatInput() {
+        const raw = String(this.$input.value ?? '').trim().replace(',', '.');
+        let val = parseFloat(raw);
+        if (!Number.isFinite(val)) val = this._value;
+        if (this._min !== undefined) val = Math.max(val, this._min);
+        if (this._max !== undefined) val = Math.min(val, this._max);
+        this.value(val);
+    }
+
+    _syncSliderFill() {
+        if (this._min === undefined || this._max === undefined || !this.$sliderFill) return;
+        const range = this._max - this._min;
+        const percentage = range > 0 ? ((this._value - this._min) / range) * 100 : 0;
+        this.$sliderFill.style.width = Math.max(0, Math.min(100, percentage)) + '%';
+    }
+
+    /**
+     * Display / input precision (also sets number-input step to 10^-n).
+     * @param {number} [value] - Digits after decimal (e.g. 3 → thousandths)
+     * @returns {number|FloatController}
+     */
+    decimals(value) {
+        if (value !== undefined) {
+            const n = Math.max(0, Math.min(10, Math.floor(Number(value))));
+            this._decimals = Number.isFinite(n) ? n : 2;
+            this._step = Math.pow(10, -this._decimals);
+            if (this.$input) this.$input.step = String(this._step);
+            this.updateDisplay();
+            return this;
+        }
+        return this._decimals;
+    }
+
+    /**
+     * Number-input / nudge step. Defaults to 10^-decimals.
+     * @param {number} [value]
+     * @returns {number|FloatController}
+     */
+    step(value) {
+        if (value !== undefined) {
+            const s = Number(value);
+            if (Number.isFinite(s) && s > 0) {
+                this._step = s;
+                if (this.$input) this.$input.step = String(s);
+            }
+            return this;
+        }
+        return this._step ?? Math.pow(10, -(this._decimals || 2));
+    }
+
     _setupSlider() {
         let isDragging = false;
         let hasMoved = false;
         let startX, startValue;
+        let fineMode = false;
         const dragThreshold = 3; // Minimum movement to consider it a drag
-        const clickDelay = 200; // Delay before changing value on click (to allow double-click)
+
+        const applyFineDrag = (clientX) => {
+            const step =
+                typeof this.step === 'function'
+                    ? this.step()
+                    : this._step || Math.pow(10, -(this._decimals || 2));
+            const deltaX = clientX - startX;
+            if (Math.abs(deltaX) > dragThreshold) hasMoved = true;
+            const steps = Math.round(deltaX / SLIDER_FINE_PX_PER_STEP);
+            let newValue = startValue + steps * step;
+            const decimals = this._decimals ?? 2;
+            newValue = Number(newValue.toFixed(decimals));
+            if (this._min !== undefined) newValue = Math.max(newValue, this._min);
+            if (this._max !== undefined) newValue = Math.min(newValue, this._max);
+            this.value(newValue);
+        };
+
+        const applyNormalDrag = (clientX) => {
+            const deltaX = clientX - startX;
+            if (Math.abs(deltaX) > dragThreshold) hasMoved = true;
+
+            const rect = this.$sliderTrack.getBoundingClientRect();
+            const trackWidth = Math.max(1, rect.width);
+            const min = this._min !== undefined ? this._min : -100;
+            const max = this._max !== undefined ? this._max : 100;
+            const range = max - min;
+            let newValue = startValue + (deltaX / trackWidth) * range;
+            if (this._min !== undefined) newValue = Math.max(newValue, this._min);
+            if (this._max !== undefined) newValue = Math.min(newValue, this._max);
+            this.value(newValue);
+        };
 
         const startDrag = (e) => {
-            // Prevent event bubbling
             e.stopPropagation();
             isDragging = true;
             hasMoved = false;
             const { x: clientX } = Utils.getPointerClient(e);
             startX = clientX;
             startValue = this._value;
+            fineMode = !!e.shiftKey;
 
-            // Immediately update visual fill and value based on mouse position
-            const rect = this.$sliderTrack.getBoundingClientRect();
-            const clickX = clientX - rect.left;
-            const trackWidth = rect.width;
-            const percentage = Math.max(0, Math.min(1, clickX / trackWidth));
+            this.$sliderFill.style.transition = 'none';
 
-            if (this._min !== undefined && this._max !== undefined) {
-                // Disable transition for instant visual feedback
-                this.$sliderFill.style.transition = 'none';
-                // Update visual fill immediately to show position under mouse
+            // Shift+click: keep current value and fine-nudge from here.
+            // Normal click: jump fill/value to pointer on the track.
+            if (!fineMode && this._min !== undefined && this._max !== undefined) {
+                const rect = this.$sliderTrack.getBoundingClientRect();
+                const clickX = clientX - rect.left;
+                const trackWidth = Math.max(1, rect.width);
+                const percentage = Math.max(0, Math.min(1, clickX / trackWidth));
                 this.$sliderFill.style.width = Math.max(0, Math.min(100, percentage * 100)) + '%';
 
-                // Immediately set value on click (no delay)
-                const min = this._min !== undefined ? this._min : -100;
-                const max = this._max !== undefined ? this._max : 100;
-                const range = max - min;
-                let newValue = min + (percentage * range);
-
-                if (this.constructor.name === 'IntController') {
-                    newValue = Math.round(newValue);
-                }
-
-                if (this._min !== undefined) newValue = Math.max(newValue, this._min);
-                if (this._max !== undefined) newValue = Math.min(newValue, this._max);
-
+                const range = this._max - this._min;
+                let newValue = this._min + percentage * range;
+                newValue = Math.max(this._min, Math.min(this._max, newValue));
                 this.value(newValue);
                 startValue = newValue;
             }
 
-            // Add document listeners only when dragging starts
             document.addEventListener('mousemove', drag);
             document.addEventListener('touchmove', drag, { passive: false });
             document.addEventListener('mouseup', stopDrag);
@@ -2450,39 +2561,27 @@ class FloatController extends Controller {
             if (!isDragging) return;
 
             const { x: clientX } = Utils.getPointerClient(e);
-            const deltaX = clientX - startX;
-
-            if (Math.abs(deltaX) > dragThreshold) {
-                hasMoved = true;
+            const shift = !!e.shiftKey;
+            if (shift !== fineMode) {
+                fineMode = shift;
+                startX = clientX;
+                startValue = this._value;
             }
 
-            const rect = this.$sliderTrack.getBoundingClientRect();
-            const trackWidth = rect.width;
+            if (fineMode) applyFineDrag(clientX);
+            else applyNormalDrag(clientX);
 
-            const min = this._min !== undefined ? this._min : -100;
-            const max = this._max !== undefined ? this._max : 100;
-            const range = max - min;
-
-            const deltaValue = (deltaX / trackWidth) * range;
-            let newValue = startValue + deltaValue;
-
-            if (this._min !== undefined) newValue = Math.max(newValue, this._min);
-            if (this._max !== undefined) newValue = Math.min(newValue, this._max);
-
-            this.value(newValue);
             e.preventDefault();
         };
 
         const stopDrag = (e) => {
             if (isDragging) {
                 isDragging = false;
-                // If user didn't move, restore fill to current value
+                fineMode = false;
                 if (!hasMoved && this.$sliderFill) {
-                    // Restore transition and update display to correct value
                     this.$sliderFill.style.transition = '';
                     this.updateDisplay();
                 }
-                // Reset hasMoved after a short delay to allow click handler to check it
                 if (hasMoved && e) {
                     e.preventDefault();
                     e.stopPropagation();
@@ -2493,7 +2592,6 @@ class FloatController extends Controller {
                     hasMoved = false;
                 }
 
-                // Remove document listeners when dragging stops
                 document.removeEventListener('mousemove', drag);
                 document.removeEventListener('touchmove', drag);
                 document.removeEventListener('mouseup', stopDrag);
@@ -2507,18 +2605,15 @@ class FloatController extends Controller {
     }
 
     updateDisplay() {
-        if (this._min !== undefined && this._max !== undefined) {
-            const min = this._min;
-            const max = this._max;
-            const range = max - min;
-            const percentage = range > 0 ? ((this._value - min) / range) * 100 : 0;
-            // Remove transition during drag (will be added back in reset)
-            if (!this.$sliderFill.style.transition) {
-                this.$sliderFill.style.transition = '';
-            }
-            this.$sliderFill.style.width = Math.max(0, Math.min(100, percentage)) + '%';
+        this._syncSliderFill();
+        // Never rewrite the text field while the user is editing it.
+        const editing =
+            this.$input &&
+            this.$input.style.display !== 'none' &&
+            document.activeElement === this.$input;
+        if (!editing) {
+            this.$input.value = this._value.toFixed(this._decimals);
         }
-        this.$input.value = this._value.toFixed(this._decimals);
 
         // Update value display if it exists
         if (this.$valueDisplay) {
@@ -3099,7 +3194,7 @@ class Pose3DController extends Controller {
                 this._dragMoved = true;
             }
             if (this._dragMoved) {
-                this._applyDrag(dx, dy);
+                this._applyDrag(dx, dy, !!e.shiftKey);
             }
         };
         this._onPointerUp = (e) => {
@@ -3146,9 +3241,14 @@ class Pose3DController extends Controller {
         return !!(root && root._theme === 'light');
     }
 
-    _applyDrag(dx, dy) {
+    /**
+     * @param {number} dx
+     * @param {number} dy
+     * @param {boolean} [fine] - Shift: ~10× slower rotation for precise aiming tweaks
+     */
+    _applyDrag(dx, dy, fine = false) {
         SimpleTweener.remove(this._snapTween);
-        const sens = 0.012;
+        const sens = fine ? 0.0012 : 0.012;
         const qYaw = Utils.quatFromAxisAngle(0, 1, 0, dx * sens);
         const qPitch = Utils.quatFromAxisAngle(1, 0, 0, dy * sens);
         let q = Utils.quatMultiply(qYaw, this._value);
