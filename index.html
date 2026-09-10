@@ -88,6 +88,7 @@
         <h2>Features</h2>
         <ul class="features">
           <li>Controllers: int, float, color, checkbox, select, button, text, image, canvas, pose2d, pose3d, angle, joystick, bezier, range, gradient</li>
+          <li><strong>Shift+drag</strong> for fine control on int/float sliders and pose3d (micro steps / slower rotation)</li>
           <li>Nested folders with smooth expand/collapse animations</li>
           <li>Spotlight search over controllers and folders — fuzzy match, layout-agnostic typing, path hints</li>
           <li>Auto-generate UI from objects via <code>import()</code> and <code>connect()</code></li>
@@ -191,8 +192,8 @@ media.canvas(myCanvasElement);</code></pre>
 
         <h3>Controllers</h3>
         <ul class="api">
-          <li><code>int(name, value?, min?, max?)</code> — integer slider + input</li>
-          <li><code>float(name, value?, min?, max?)</code> — float slider + input</li>
+          <li><code>int(name, value?, min?, max?)</code> — integer slider + input (<strong>Shift+drag</strong> = ±1 per step)</li>
+          <li><code>float(name, value?, min?, max?)</code> — float slider + input (<strong>Shift+drag</strong> = fine step; see <code>decimals()</code>)</li>
           <li><code>color(name, value?)</code> — color picker (hex)</li>
           <li><code>checkbox(name, value?)</code> — boolean toggle</li>
           <li><code>select(name, values, selectedValue?)</code> — dropdown</li>
@@ -201,7 +202,7 @@ media.canvas(myCanvasElement);</code></pre>
           <li><code>image(src)</code> — image preview (URL or <code>HTMLImageElement</code>)</li>
           <li><code>canvas(canvas)</code> — live <code>HTMLCanvasElement</code> preview</li>
           <li><code>pose2d(name, value?)</code> — 2D pad (10×10 grid + draggable point); value <code>{ x, y }</code> in <code>0..1</code>; live readout + animated reset</li>
-          <li><code>pose3d(name, value?)</code> — orientation cube you can drag; value unit quaternion <code>{ x, y, z, w }</code>; live readout + animated reset</li>
+          <li><code>pose3d(name, value?)</code> — orientation cube you can drag; value unit quaternion <code>{ x, y, z, w }</code>; <strong>Shift+drag</strong> = fine rotation; live readout + animated reset</li>
           <li><code>angle(name, value?)</code> — angle dial (ray + handle); value radians in <code>[0, 2π)</code>, <code>0</code> = +X, CCW; UI shows degrees; live readout + animated reset</li>
           <li><code>joystick(name, value?)</code> — joystick pad (unit disk); value <code>{ x, y }</code> in <code>[-1, 1]</code>, clamped to circle</li>
           <li><code>bezier(name, value?)</code> — cubic-bezier easing editor; value <code>{ x1, y1, x2, y2 }</code> (CSS <code>cubic-bezier</code>)</li>
@@ -248,6 +249,7 @@ media.canvas(myCanvasElement);</code></pre>
           <li><code>name(n?)</code> — get or set the label</li>
           <li><code>title(t?)</code> — get or set the tooltip (Controller)</li>
           <li><code>min(v?)</code> / <code>max(v?)</code> — get or set numeric bounds (Controller)</li>
+          <li><code>decimals(n?)</code> — float display digits + Shift+drag step (<code>10^-n</code>; default <code>3</code>)</li>
           <li><code>onChange(handler)</code> — listen for value changes (Controller)</li>
           <li><code>propertyKey(key?)</code> — bound property name used by search (Controller)</li>
           <li><code>highlight()</code> — briefly flash the controller or folder title</li>
@@ -257,7 +259,7 @@ media.canvas(myCanvasElement);</code></pre>
 
         <p class="demo-note">
           The panel on this page is fully interactive — drag it, resize, open search,
-          tweak settings, and explore folders in real time.
+          tweak settings (try <strong>Shift+drag</strong> on sliders), and explore folders in real time.
         </p>
 
         <a class="download" href="./assets/DHGui.js" download="DHGui.js">
