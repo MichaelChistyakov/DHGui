@@ -2,13 +2,15 @@
 
 **v1.13** — a modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
 
-Drop in a single file, bind your settings object, and iterate in real time.
+Drop in a single file, bind your settings object, and iterate in real time. Hold **Shift** while dragging sliders or the pose3d cube for fine adjustments.
 
 **Live demo:** [michaelchistyakov.com/projects/dhgui](https://michaelchistyakov.com/projects/dhgui/)
 
 ## Features
 
 - Controllers: `int`, `float`, `color`, `checkbox`, `select`, `button`, `text`, `image`, `canvas`, `pose2d`, `pose3d`, `angle`, `joystick`, `bezier`, `range`, `gradient`
+- **Shift+drag** fine control on `int` / `float` sliders (step by decimals / ±1) and on `pose3d` (slower rotation)
+- `decimals(n)` on floats — display + fine-step precision
 - Status marks (`NEW` / `EXPERIMENTAL` / `ESSENTIAL` / `DANGEROUS`) with line icons next to the label
 - Lock / unlock controllers (dimmed, non-interactive)
 - Native hover tooltips via `title()`
@@ -58,6 +60,7 @@ const ramp = gui.gradient('Gradient', [
 ]);
 
 speed
+  .decimals(3)
   .markAs(DHGui.EXPERIMENTAL)
   .title('Playback speed multiplier')
   .onChange((value) => {
@@ -133,8 +136,8 @@ gui.toggleTheme(); // still available programmatically
 
 | Method | Description |
 | --- | --- |
-| `int(name, value?, min?, max?)` | Integer slider + input |
-| `float(name, value?, min?, max?)` | Float slider + input |
+| `int(name, value?, min?, max?)` | Integer slider + input (**Shift+drag** = ±1 per step) |
+| `float(name, value?, min?, max?)` | Float slider + input (**Shift+drag** = fine step; see `decimals()`) |
 | `color(name, value?)` | Color picker (hex) |
 | `checkbox(name, value?)` | Boolean toggle |
 | `select(name, values, selectedValue?)` | Dropdown |
@@ -143,7 +146,7 @@ gui.toggleTheme(); // still available programmatically
 | `image(src)` | Image preview |
 | `canvas(canvas)` | Live canvas preview |
 | `pose2d(name, value?)` | 2D pad on a 10×10 grid; value `{ x, y }` in `0..1` (live readout + animated reset) |
-| `pose3d(name, value?)` | Draggable orientation cube; value unit quaternion `{ x, y, z, w }` (live readout + animated reset) |
+| `pose3d(name, value?)` | Draggable orientation cube; value unit quaternion `{ x, y, z, w }` (**Shift+drag** = fine rotation; live readout + animated reset) |
 | `angle(name, value?)` | Angle dial (ray + handle); value radians in `[0, 2π)`, `0` = +X, CCW; UI shows degrees (live readout + animated reset) |
 | `joystick(name, value?)` | Joystick pad (unit disk); value `{ x, y }` in `[-1, 1]`, clamped to circle |
 | `bezier(name, value?)` | Cubic-bezier easing editor; value `{ x1, y1, x2, y2 }` (CSS `cubic-bezier`) |
@@ -175,6 +178,7 @@ gui.toggleTheme(); // still available programmatically
 | `name()` | Get / set label |
 | `title(text?)` | Native browser tooltip on hover (`null` / `''` clears) |
 | `min()` / `max()` | Range bounds (where applicable) |
+| `decimals(n?)` | Float display digits + **Shift+drag** step (`10^-n`; default `3`) |
 | `onChange(handler)` | Fired when the value changes |
 | `markAs(flag)` | Status icon left of the name |
 | `lock()` / `unlock()` / `locked(bool?)` | Dim + disable interaction |
