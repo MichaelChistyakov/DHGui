@@ -997,49 +997,9 @@ class Utils {
 }
 
 /**
- * Spotlight-style search overlay: fuzzy match, layout-agnostic typing, ghost autocomplete.
+ * Spotlight-style search overlay: fuzzy match, native keyboard-layout input, ghost autocomplete.
  */
 class SearchOverlay {
-    /** US QWERTY characters from physical KeyboardEvent.code (unshifted). */
-    static US_UNSHIFTED = {
-        KeyQ: 'q', KeyW: 'w', KeyE: 'e', KeyR: 'r', KeyT: 't', KeyY: 'y', KeyU: 'u', KeyI: 'i', KeyO: 'o', KeyP: 'p',
-        BracketLeft: '[', BracketRight: ']',
-        KeyA: 'a', KeyS: 's', KeyD: 'd', KeyF: 'f', KeyG: 'g', KeyH: 'h', KeyJ: 'j', KeyK: 'k', KeyL: 'l',
-        Semicolon: ';', Quote: "'",
-        KeyZ: 'z', KeyX: 'x', KeyC: 'c', KeyV: 'v', KeyB: 'b', KeyN: 'n', KeyM: 'm',
-        Comma: ',', Period: '.', Slash: '/',
-        Backquote: '`', Minus: '-', Equal: '=',
-        Digit0: '0', Digit1: '1', Digit2: '2', Digit3: '3', Digit4: '4',
-        Digit5: '5', Digit6: '6', Digit7: '7', Digit8: '8', Digit9: '9',
-        Space: ' ',
-    };
-
-    static US_SHIFTED = {
-        KeyQ: 'Q', KeyW: 'W', KeyE: 'E', KeyR: 'R', KeyT: 'T', KeyY: 'Y', KeyU: 'U', KeyI: 'I', KeyO: 'O', KeyP: 'P',
-        BracketLeft: '{', BracketRight: '}',
-        KeyA: 'A', KeyS: 'S', KeyD: 'D', KeyF: 'F', KeyG: 'G', KeyH: 'H', KeyJ: 'J', KeyK: 'K', KeyL: 'L',
-        Semicolon: ':', Quote: '"',
-        KeyZ: 'Z', KeyX: 'X', KeyC: 'C', KeyV: 'V', KeyB: 'B', KeyN: 'N', KeyM: 'M',
-        Comma: '<', Period: '>', Slash: '?',
-        Backquote: '~', Minus: '_', Equal: '+',
-        Digit0: ')', Digit1: '!', Digit2: '@', Digit3: '#', Digit4: '$',
-        Digit5: '%', Digit6: '^', Digit7: '&', Digit8: '*', Digit9: '(',
-        Space: ' ',
-    };
-
-    /**
-     * Map KeyboardEvent.code (+ shift) to a US-QWERTY character.
-     * Layout-agnostic: OS layout only changes `key` / typed glyph, not `code`.
-     * Live typing already inserts these Latin chars, so no char→layout tables needed.
-     * @param {string} code
-     * @param {boolean} shiftKey
-     * @returns {string|null}
-     */
-    static latinFromCode(code, shiftKey) {
-        const table = shiftKey ? SearchOverlay.US_SHIFTED : SearchOverlay.US_UNSHIFTED;
-        return table[code] !== undefined ? table[code] : null;
-    }
-
     /**
      * @param {string} value
      * @returns {string[]}
@@ -1224,23 +1184,6 @@ class SearchOverlay {
         });
 
         this.$input.addEventListener('input', () => {
-            this._updateResults();
-        });
-
-        // Force US-QWERTY characters from physical keys (works on any OS layout).
-        this.$input.addEventListener('keydown', (e) => {
-            if (!this._open || e.isComposing) return;
-            if (e.ctrlKey || e.metaKey || e.altKey) return;
-            const latin = SearchOverlay.latinFromCode(e.code, e.shiftKey);
-            if (latin == null) return;
-            e.preventDefault();
-            e.stopPropagation();
-            const input = this.$input;
-            const start = input.selectionStart ?? input.value.length;
-            const end = input.selectionEnd ?? input.value.length;
-            input.value = input.value.slice(0, start) + latin + input.value.slice(end);
-            const caret = start + latin.length;
-            input.setSelectionRange(caret, caret);
             this._updateResults();
         });
 
@@ -5864,7 +5807,7 @@ class DHGui {
                 -webkit-user-select: none;
                 overflow: hidden;
                 overscroll-behavior: none;
-                transition: background-color 0.35s ease-out, border-color 0.35s ease-out, box-shadow 0.35s ease-out, color 0.35s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out;
+                transition: background-color 0.35s ease-out, border-color 0.35s ease-out, box-shadow 0.35s ease-out, color 0.35s ease-out, opacity 0.15s ease-out, transform 0.15s ease-out, backdrop-filter 0.25s ease-out;
                 opacity: 0;
                 pointer-events: none;
                 transform: scale(0.99);
@@ -5889,9 +5832,18 @@ class DHGui {
                 pointer-events: none !important;
             }
 
-            :host(._resizing) .wrapper,
-            :host(._dragging) .wrapper {
+            :host(._resizing) .wrapper {
                 opacity: 0.5;
+            }
+
+            :host(._dragging) .wrapper {
+                opacity: 0.92;
+            }
+
+            /* Stronger blur while dragging */
+            :host(._dragging) .wrapper {
+                backdrop-filter: blur(20px);
+                -webkit-backdrop-filter: blur(20px);
             }
 
             /* Re-enable pointer events on resize handles during resizing */

@@ -15,7 +15,7 @@ Drop in a single file, bind your settings object, and iterate in real time. Hold
 - Lock / unlock controllers (dimmed, non-interactive)
 - Native hover tooltips via `title()`
 - Nested folders with smooth expand / collapse
-- Spotlight search over controllers and folders (fuzzy match, layout-agnostic typing, path hints)
+- Spotlight search over controllers and folders (fuzzy match, Russian and English input in the active keyboard layout, path hints)
 - Auto-generate UI from objects via `import()` and `connect()`
 - Color detection for hex strings, packed ints (`0xRRGGBB`), and `{ r, g, b[, a] }`
 - Persist state with `exportJSON()`, `saveLocal()`, `loadLocal()`
@@ -112,7 +112,7 @@ Click the magnifier in the title bar (or call `openSearch()`):
 - Ghost autocomplete + up to 5 suggestions with structural paths (`World/Environment/…`)
 - Folders are marked with a `Folder` badge
 - Arrow keys navigate suggestions; Enter / click expands ancestors, scrolls into view, and highlights the target
-- Typing is layout-agnostic via physical key codes (any OS keyboard layout → Latin)
+- Search uses the characters entered in the active keyboard layout (including Russian and English); no layout conversion or transliteration is applied
 
 ```js
 gui.openSearch();
@@ -214,7 +214,8 @@ This repo is the **demo / documentation site** for the library (Vite).
 ```bash
 npm install
 npm run dev      # local demo
-npm run build    # output → dist/
+npm run build    # sync src/lib/DHGui.js, then output → dist/
+npm run sync:lib # manually sync the downloadable library copy
 ```
 
 Build output:
