@@ -2,7 +2,23 @@
   "name": "dhgui",
   "version": "1.0.14",
   "private": true,
+  "description": "Dependency-free browser GUI panel for debugging and tuning parameters: one ES module, Shadow DOM style isolation, dark/light themes, spotlight search",
   "license": "SEE LICENSE IN LICENSE",
+  "author": "Michael Chistyakov (https://michaelchistyakov.com)",
+  "homepage": "https://michaelchistyakov.com/projects/dhgui/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MichaelChistyakov/DHGui.git"
+  },
+  "keywords": [
+    "gui",
+    "panel",
+    "debug",
+    "parameter-tweaking",
+    "devtools",
+    "es-module",
+    "zero-dependency"
+  ],
   "type": "module",
   "scripts": {
     "dev": "vite",

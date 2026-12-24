@@ -4,6 +4,8 @@
 
 Drop in a single file, bind your settings object, and iterate in real time. Hold **Shift** while dragging sliders, the pose3d cube, or the aim / heading / stick / ease pads for fine adjustments.
 
+![DHGui panel](docs/preview.png)
+
 **Live demo:** [michaelchistyakov.com/projects/dhgui](https://michaelchistyakov.com/projects/dhgui/)
 
 ## Features

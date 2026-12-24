@@ -4,8 +4,8 @@
  * Incremental via `.dist-md5-prev.json`.
  * Force full tree: DEPLOY_FTP_FULL=1 npm run deploy:ftp
  *
- * Falls back to sibling DusterHeim `.env` for host/user/pass if local `.env`
- * only sets FTP_REMOTE_DIR (or is missing keys).
+ * Credentials are read from `.env` in the project root; set FTP_ENV_FILE to a path
+ * (relative to the root or absolute) to load them from another env file instead.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -39,8 +39,10 @@ function loadEnvFile(path) {
 }
 
 loadEnvFile(resolve(root, '.env'));
-// Shared Timeweb account with DusterHeim — fill missing keys only.
-loadEnvFile(resolve(root, '../dusterheim/game/.env'));
+// Optional external env file with the same keys (e.g. shared hosting account)
+if (process.env.FTP_ENV_FILE) {
+  loadEnvFile(resolve(root, process.env.FTP_ENV_FILE));
+}
 
 const host = process.env.FTP_HOST?.trim();
 const user = process.env.FTP_USER?.trim();

@@ -67,9 +67,6 @@ export default defineConfig({
         chunkFileNames: 'assets/[name].js',
         assetFileNames: (assetInfo) => {
           const name = assetInfo.names?.[0] || assetInfo.name || ''
-          if (name.endsWith('.ttf')) {
-            return 'assets/fonts/SFText/[name][extname]'
-          }
           if (name.endsWith('.css')) {
             return 'assets/index[extname]'
           }
