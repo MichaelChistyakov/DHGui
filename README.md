@@ -6,7 +6,7 @@ Drop in a single file, bind your settings object, and iterate in real time. Hold
 
 ![DHGui panel](docs/preview.png)
 
-**Live demo:** [michaelchistyakov.com/projects/dhgui](https://michaelchistyakov.com/projects/dhgui/)
+**Live demo:** [michaelchistyakov.com/projects/dhgui](https://michaelchistyakov.com/projects/dhgui/) · **Source:** [github.com/MichaelChistyakov/DHGui](https://github.com/MichaelChistyakov/DHGui)
 
 ## Features
 

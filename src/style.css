@@ -256,6 +256,41 @@ code {
   flex-shrink: 0;
 }
 
+/* Download + GitHub links row */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.actions .download {
+  margin-top: 0;
+}
+
+.github {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 1.25rem;
+  font-size: 0.9375rem;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-decoration: none;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.github:hover {
+  background: var(--code-bg);
+  border-color: #d0d0d0;
+}
+
+.github svg {
+  flex-shrink: 0;
+}
+
 .meta {
   margin-top: 2rem;
   padding-top: 1.5rem;
