@@ -234,4 +234,10 @@ dist/
 
 ## License
 
+**Do whatever you want with this code** — use it, modify it, embed it in private or commercial projects, redistribute it or ship it inside your own product. No permission and no fee required.
+
+Attribution is not required, but it is appreciated: keeping the copyright notice in the source or a link to [michaelchistyakov.com](https://michaelchistyakov.com) is enough.
+
+Provided "as is", without warranty of any kind. Full text: [LICENSE](LICENSE).
+
 © 2026 [Michael Chistyakov](https://michaelchistyakov.com)

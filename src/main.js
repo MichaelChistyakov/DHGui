@@ -8,7 +8,7 @@ import Settings from './demo/Settings.js'
 import { createBouncingCirclesCanvas } from './demo/bouncingCanvas.js'
 
 console.log(
-  `%c© Michael Chistyakov%c\nhttps://michaelchistyakov.com`,
+  `%c© Michael Chistyakov%c\nhttps://michaelchistyakov.com\nDo whatever you want with this code — attribution appreciated`,
   'font-weight: bold; font-size: 12px;',
   'color: #ffcc00; font-size: 11px;',
 )

@@ -2,6 +2,11 @@
 
 /*
 © 2026 Michael Chistyakov https://michaelchistyakov.com
+
+License: do whatever you want with this code — use it, modify it, embed it in
+commercial or non-commercial projects, redistribute it. Attribution is not
+required, but it is appreciated (keep this notice or link to the site above).
+Provided "as is", without warranty of any kind. See the LICENSE file.
 */
 
 /*
@@ -80,6 +85,8 @@ const COMPACT_PANEL_WIDTH = 240;
 const SLIDER_FINE_PX_PER_STEP = 7;
 /** Shift+drag on pads/dials (pose2d, angle, joystick, bezier): pointer movement scale. */
 const PAD_FINE_DRAG_SCALE = 0.1;
+/** Color text field: max characters a CSS color (hex, rgb(), hsl(), name, ...) can need. */
+const COLOR_TEXT_MAX_LENGTH = 40;
 
 /** Magnifying-glass icon for the title search button. */
 const ICON_SEARCH =
@@ -214,7 +221,12 @@ class SimpleTweener {
  * Folder open/close slide animations.
  */
 class Effects {
+    /** Minimum slide duration (ms) — used for small expansions. */
     static SLIDE_DURATION_MS = 250;
+    /** Maximum slide duration (ms) — reached at SLIDE_MAX_DURATION_HEIGHT_PX and above. */
+    static SLIDE_MAX_DURATION_MS = 500;
+    /** Content height (px) at which a slide reaches SLIDE_MAX_DURATION_MS. */
+    static SLIDE_MAX_DURATION_HEIGHT_PX = 1000;
     /** Vertical slide offset (px) — keep small so content doesn't overlap the title. */
     static SLIDE_Y_OFFSET_PX = 2;
 
@@ -238,6 +250,32 @@ class Effects {
 
     static easeInOutCubic(t) {
         return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+    }
+
+    /**
+     * Ease-out (decelerating) curve for folder/panel slides: quick start, braking towards
+     * the end, so the expand/collapse lands softly instead of rushing in the middle.
+     * @param {number} t - Progress 0..1
+     * @returns {number}
+     */
+    static easeOutCubic(t) {
+        return 1 - Math.pow(1 - t, 3);
+    }
+
+    /**
+     * Slide duration scales with the expanded height: SLIDE_DURATION_MS (250ms) for tiny
+     * panels, growing linearly up to SLIDE_MAX_DURATION_MS (500ms) at 1000px and taller.
+     * @param {number} height - Expanded content height in pixels
+     * @returns {number} - Duration in ms
+     */
+    static slideDurationForHeight(height) {
+        const maxHeight = Effects.SLIDE_MAX_DURATION_HEIGHT_PX;
+        const h = Math.max(0, Math.min(Number(height) || 0, maxHeight));
+        const t = h / maxHeight;
+        return Math.round(
+            Effects.SLIDE_DURATION_MS +
+                t * (Effects.SLIDE_MAX_DURATION_MS - Effects.SLIDE_DURATION_MS)
+        );
     }
 
     static triggerView(target) {
@@ -264,23 +302,32 @@ class Effects {
         }
         SimpleTweener.remove(ctrl);
 
-        const duration = Effects.SLIDE_DURATION_MS;
         target.style.display = 'block';
         target.style.overflow = 'hidden';
         target.style.height = 'auto';
         target.offsetHeight;
         ctrl.fullHeight = target.scrollHeight;
-        target.style.maxHeight = '0';
-        target.offsetHeight;
 
         if (ctrl.fullHeight <= 0) {
+            // Empty content or a subtree that is still hidden inside a closed parent
+            // (e.g. search expands a nested folder before its ancestors): keep it visible,
+            // otherwise the animation start state (opacity 0) would stick forever
             target.style.maxHeight = '';
             target.style.overflow = '';
             target.style.display = '';
+            target.style.opacity = '';
+            target.style.transform = '';
             ctrl.value = 1;
             if (handler && typeof handler === 'function') handler();
             return;
         }
+
+        target.style.maxHeight = '0';
+        // Start fully transparent, so the very first frame already renders before the tween runs
+        target.style.opacity = '0';
+        target.offsetHeight;
+
+        const duration = Effects.slideDurationForHeight(ctrl.fullHeight);
 
         SimpleTweener.to(
             ctrl,
@@ -300,7 +347,7 @@ class Effects {
                 ctrl.value = 1;
                 if (handler && typeof handler === 'function') handler();
             },
-            Effects.easeInOutCubic
+            Effects.easeOutCubic
         );
     }
 
@@ -323,8 +370,8 @@ class Effects {
         }
         SimpleTweener.remove(ctrl);
 
-        const duration = Effects.SLIDE_DURATION_MS;
         ctrl.fullHeight = target.scrollHeight;
+        const duration = Effects.slideDurationForHeight(ctrl.fullHeight);
         target.style.overflow = 'hidden';
         target.style.maxHeight = ctrl.fullHeight + 'px';
         target.offsetHeight;
@@ -350,7 +397,7 @@ class Effects {
 
                 if (handler && typeof handler === 'function') handler();
             },
-            Effects.easeInOutCubic
+            Effects.easeOutCubic
         );
     }
 }
@@ -1210,7 +1257,7 @@ class SearchOverlay {
         this._shadow = this.$host.attachShadow({ mode: 'closed' });
 
         const style = document.createElement('style');
-        style.textContent = "\n            :host {\n                position: fixed;\n                inset: 0;\n                width: 100%;\n                height: 100%;\n                height: 100dvh;\n                z-index: 2147483000;\n                display: block;\n                visibility: hidden;\n                pointer-events: none;\n                -webkit-tap-highlight-color: transparent;\n                /* Typography starts here: inherited page values (rem-sized line-height, etc.) must not reach the search overlay */\n                font-size: 16px;\n                line-height: 1.4;\n                letter-spacing: normal;\n                box-sizing: border-box;\n                color: #f5f5f7;\n                -webkit-font-smoothing: antialiased;\n            }\n\n            :host(._open),\n            :host(._closing) {\n                visibility: visible;\n            }\n\n            :host(._open) {\n                pointer-events: auto;\n            }\n\n            :host(._closing) {\n                pointer-events: none;\n            }\n\n            /* Selection uses the panel palette instead of the system default */\n            ::selection {\n                background-color: #000000;\n                color: #ebebeb;\n            }\n\n            ::-moz-selection {\n                background-color: #000000;\n                color: #ebebeb;\n            }\n\n            :host(._theme-light) ::selection {\n                background-color: #e0e0e0;\n                color: #1a1a1a;\n            }\n\n            :host(._theme-light) ::-moz-selection {\n                background-color: #e0e0e0;\n                color: #1a1a1a;\n            }\n\n            .backdrop {\n                position: relative;\n                width: 100%;\n                height: 100%;\n                display: flex;\n                flex-direction: column;\n                align-items: center;\n                justify-content: flex-start;\n                padding:\n                    max(12px, min(18vh, 160px), env(safe-area-inset-top, 0px))\n                    max(16px, env(safe-area-inset-right, 0px))\n                    max(12px, env(safe-area-inset-bottom, 0px))\n                    max(16px, env(safe-area-inset-left, 0px));\n                box-sizing: border-box;\n                overflow: hidden;\n            }\n\n            .backdrop-scrim {\n                position: absolute;\n                inset: 0;\n                background: rgba(8, 10, 14, 0);\n                backdrop-filter: blur(10px);\n                -webkit-backdrop-filter: blur(10px);\n                transition: background-color 0.22s ease;\n                pointer-events: none;\n            }\n\n            :host(._open) .backdrop-scrim {\n                background: rgba(8, 10, 14, 0.52);\n            }\n\n            :host(._closing) .backdrop-scrim {\n                background: rgba(8, 10, 14, 0);\n            }\n\n            .dialog {\n                position: relative;\n                z-index: 1;\n                width: min(560px, 100%);\n                max-width: 100%;\n                max-height: 100%;\n                display: flex;\n                flex-direction: column;\n                align-items: stretch;\n                gap: 0;\n                padding: 0;\n                border-radius: 14px;\n                background: rgba(28, 28, 30, 0.92);\n                border: 1px solid rgba(255, 255, 255, 0.1);\n                box-shadow:\n                    0 18px 50px rgba(0, 0, 0, 0.45),\n                    0 0 0 1px rgba(255, 255, 255, 0.04) inset;\n                color: #f5f5f7;\n                transform: translateY(8px) scale(0.98);\n                opacity: 0;\n                transition:\n                    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),\n                    opacity 0.2s ease;\n                box-sizing: border-box;\n                overflow: hidden;\n                will-change: transform, opacity;\n            }\n\n            :host(._open) .dialog {\n                transform: translateY(0) scale(1);\n                opacity: 1;\n            }\n\n            :host(._closing) .dialog {\n                transform: translateY(6px) scale(0.98);\n                opacity: 0;\n            }\n\n            .input-row {\n                display: flex;\n                align-items: center;\n                gap: 12px;\n                min-height: 52px;\n                padding: 14px 18px;\n                box-sizing: border-box;\n            }\n\n            .dialog-icon {\n                flex-shrink: 0;\n                width: 20px;\n                height: 20px;\n                color: rgba(255, 255, 255, 0.45);\n                display: flex;\n                align-items: center;\n                justify-content: center;\n                pointer-events: none;\n            }\n\n            .dialog-icon svg {\n                width: 18px;\n                height: 18px;\n                display: block;\n            }\n\n            .input-wrap {\n                position: relative;\n                flex: 1;\n                min-width: 0;\n                display: flex;\n                align-items: center;\n            }\n\n            .ghost {\n                position: absolute;\n                inset: 0;\n                pointer-events: none;\n                display: flex;\n                align-items: center;\n                white-space: pre;\n                overflow: hidden;\n                font: 400 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n                letter-spacing: -0.01em;\n                color: inherit;\n            }\n\n            .ghost .mirror {\n                opacity: 0;\n            }\n\n            .ghost .suffix {\n                opacity: 0.35;\n            }\n\n            .dialog input {\n                position: relative;\n                z-index: 1;\n                flex: 1;\n                width: 100%;\n                min-width: 0;\n                border: 0;\n                outline: none;\n                background: transparent;\n                color: inherit;\n                /* 16px+ avoids iOS input zoom */\n                font: 400 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n                letter-spacing: -0.01em;\n                padding: 0;\n                margin: 0;\n                -webkit-appearance: none;\n                appearance: none;\n                border-radius: 0;\n            }\n\n            .dialog input::placeholder {\n                color: rgba(255, 255, 255, 0.35);\n            }\n\n            .dialog input::-webkit-search-decoration,\n            .dialog input::-webkit-search-cancel-button {\n                -webkit-appearance: none;\n            }\n\n            .suggestions {\n                list-style: none;\n                margin: 0;\n                padding: 0;\n                border-top: 1px solid transparent;\n                overflow-x: hidden;\n                overflow-y: auto;\n                -webkit-overflow-scrolling: touch;\n                overscroll-behavior: contain;\n                scrollbar-width: none;\n                -ms-overflow-style: none;\n                min-height: 0;\n                height: 0;\n                opacity: 0;\n                box-sizing: border-box;\n                transition:\n                    height 0.22s cubic-bezier(0.22, 1, 0.36, 1),\n                    opacity 0.18s ease,\n                    padding 0.22s ease,\n                    border-color 0.18s ease;\n            }\n\n            .suggestions::-webkit-scrollbar {\n                display: none;\n                width: 0;\n                height: 0;\n            }\n\n            .search-close {\n                flex-shrink: 0;\n                width: 28px;\n                height: 28px;\n                margin: 0;\n                padding: 0;\n                border: 0;\n                border-radius: 6px;\n                background: transparent;\n                color: rgba(255, 255, 255, 0.45);\n                display: flex;\n                align-items: center;\n                justify-content: center;\n                cursor: pointer;\n                -webkit-tap-highlight-color: transparent;\n                transition: color 0.2s ease;\n            }\n\n            .search-close svg {\n                width: 14px;\n                height: 14px;\n                display: block;\n                pointer-events: none;\n            }\n\n            .search-close:hover {\n                color: rgba(255, 255, 255, 0.85);\n            }\n\n            .search-close:active {\n                color: #fff;\n            }\n\n            :host(._theme-light) .search-close {\n                color: rgba(0, 0, 0, 0.35);\n            }\n\n            :host(._theme-light) .search-close:hover {\n                color: rgba(0, 0, 0, 0.75);\n            }\n\n            :host(._theme-light) .search-close:active {\n                color: rgba(0, 0, 0, 0.9);\n            }\n\n            .suggestions._visible {\n                padding: 4px 0 8px;\n                border-top-color: rgba(255, 255, 255, 0.08);\n                opacity: 1;\n            }\n\n            .suggestion {\n                display: flex;\n                align-items: center;\n                gap: 12px;\n                min-height: 40px;\n                padding: 8px 18px;\n                margin: 0 6px;\n                border-radius: 8px;\n                cursor: pointer;\n                box-sizing: border-box;\n                font: 400 14px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n                color: rgba(245, 245, 247, 0.88);\n                -webkit-tap-highlight-color: transparent;\n                min-width: 0;\n                overflow: hidden;\n                transition: background-color 0.35s ease-out, color 0.35s ease-out;\n            }\n\n            .suggestion:hover,\n            .suggestion._selected {\n                transition: background-color 0.05s ease, color 0.05s ease;\n            }\n\n            .suggestion-label {\n                flex: 0 0 auto;\n                max-width: calc(100% - 56px);\n                overflow: hidden;\n                text-overflow: ellipsis;\n                white-space: nowrap;\n            }\n\n            .suggestion-path {\n                flex: 1 1 0%;\n                margin-left: auto;\n                font-size: 12px;\n                opacity: 0.4;\n                white-space: nowrap;\n                overflow: hidden;\n                text-overflow: ellipsis;\n                min-width: 0;\n                text-align: right;\n            }\n\n            .suggestion-badge {\n                flex: 0 0 auto;\n                font-size: 10px;\n                font-weight: 600;\n                letter-spacing: 0.04em;\n                text-transform: uppercase;\n                opacity: 0.55;\n                padding: 2px 6px;\n                border-radius: 4px;\n                background: rgba(255, 255, 255, 0.08);\n                color: inherit;\n                white-space: nowrap;\n            }\n\n            .suggestion._folder .suggestion-label {\n                font-weight: 600;\n            }\n\n            .suggestion:hover {\n                background: rgba(255, 255, 255, 0.08);\n            }\n\n            .suggestion._selected {\n                background: rgba(255, 255, 255, 0.14);\n                color: #fff;\n            }\n\n            :host(._theme-light) .backdrop-scrim {\n                background: rgba(240, 242, 245, 0);\n            }\n\n            :host(._theme-light._open) .backdrop-scrim {\n                background: rgba(240, 242, 245, 0.62);\n            }\n\n            :host(._theme-light._closing) .backdrop-scrim {\n                background: rgba(240, 242, 245, 0);\n            }\n\n            :host(._theme-light) .dialog {\n                background: rgba(255, 255, 255, 0.94);\n                border-color: rgba(0, 0, 0, 0.08);\n                box-shadow:\n                    0 18px 50px rgba(0, 0, 0, 0.18),\n                    0 0 0 1px rgba(255, 255, 255, 0.6) inset;\n                color: #1d1d1f;\n            }\n\n            :host(._theme-light) .dialog-icon {\n                color: rgba(0, 0, 0, 0.35);\n            }\n\n            :host(._theme-light) .dialog input::placeholder {\n                color: rgba(0, 0, 0, 0.3);\n            }\n\n            :host(._theme-light) .suggestions {\n                border-top-color: rgba(0, 0, 0, 0.08);\n            }\n\n            :host(._theme-light) .suggestion {\n                color: rgba(29, 29, 31, 0.88);\n            }\n\n            :host(._theme-light) .suggestion:hover {\n                background: rgba(0, 0, 0, 0.05);\n            }\n\n            :host(._theme-light) .suggestion._selected {\n                background: rgba(0, 0, 0, 0.09);\n                color: #1d1d1f;\n            }\n\n            :host(._theme-light) .suggestion-path {\n                opacity: 0.45;\n            }\n\n            :host(._theme-light) .suggestion-badge {\n                background: rgba(0, 0, 0, 0.06);\n                opacity: 0.6;\n            }\n\n            @media (max-width: 640px) {\n                .input-row {\n                    min-height: 48px;\n                    padding: 12px 14px;\n                    gap: 10px;\n                }\n\n                .dialog {\n                    border-radius: 12px;\n                }\n\n                .dialog-icon,\n                .dialog-icon svg {\n                    width: 16px;\n                    height: 16px;\n                }\n\n                .search-close {\n                    width: 26px;\n                    height: 26px;\n                }\n\n                .search-close svg {\n                    width: 13px;\n                    height: 13px;\n                }\n\n                .suggestion {\n                    min-height: 44px;\n                    padding: 10px 14px;\n                    margin: 0 4px;\n                    font-size: 15px;\n                }\n            }\n\n            @media (min-width: 641px) {\n                .dialog input,\n                .ghost {\n                    font-size: 18px;\n                }\n            }\n        ";
+        style.textContent = "\n            :host {\n                position: fixed;\n                inset: 0;\n                width: 100%;\n                height: 100%;\n                height: 100dvh;\n                z-index: 2147483000;\n                display: block;\n                visibility: hidden;\n                pointer-events: none;\n                -webkit-tap-highlight-color: transparent;\n                /* Typography starts here: inherited page values (rem-sized line-height, etc.) must not reach the search overlay */\n                font-size: 16px;\n                line-height: 1.4;\n                letter-spacing: normal;\n                box-sizing: border-box;\n                color: #f5f5f7;\n                -webkit-font-smoothing: antialiased;\n            }\n\n            :host(._open),\n            :host(._closing) {\n                visibility: visible;\n            }\n\n            :host(._open) {\n                pointer-events: auto;\n            }\n\n            :host(._closing) {\n                pointer-events: none;\n            }\n\n            /* Selection uses the panel palette instead of the system default */\n            ::selection {\n                background-color: #000000;\n                color: #ebebeb;\n            }\n\n            ::-moz-selection {\n                background-color: #000000;\n                color: #ebebeb;\n            }\n\n            :host(._theme-light) ::selection {\n                background-color: #e0e0e0;\n                color: #1a1a1a;\n            }\n\n            :host(._theme-light) ::-moz-selection {\n                background-color: #e0e0e0;\n                color: #1a1a1a;\n            }\n\n            /* No browser focus rings inside the overlay */\n            :focus,\n            :focus-visible {\n                outline: none !important;\n            }\n\n            .backdrop {\n                position: relative;\n                width: 100%;\n                height: 100%;\n                display: flex;\n                flex-direction: column;\n                align-items: center;\n                justify-content: flex-start;\n                padding:\n                    max(12px, min(18vh, 160px), env(safe-area-inset-top, 0px))\n                    max(16px, env(safe-area-inset-right, 0px))\n                    max(12px, env(safe-area-inset-bottom, 0px))\n                    max(16px, env(safe-area-inset-left, 0px));\n                box-sizing: border-box;\n                overflow: hidden;\n            }\n\n            .backdrop-scrim {\n                position: absolute;\n                inset: 0;\n                background: rgba(8, 10, 14, 0);\n                backdrop-filter: blur(10px);\n                -webkit-backdrop-filter: blur(10px);\n                transition: background-color 0.22s ease;\n                pointer-events: none;\n            }\n\n            :host(._open) .backdrop-scrim {\n                background: rgba(8, 10, 14, 0.52);\n            }\n\n            :host(._closing) .backdrop-scrim {\n                background: rgba(8, 10, 14, 0);\n            }\n\n            .dialog {\n                position: relative;\n                z-index: 1;\n                width: min(560px, 100%);\n                max-width: 100%;\n                max-height: 100%;\n                display: flex;\n                flex-direction: column;\n                align-items: stretch;\n                gap: 0;\n                padding: 0;\n                border-radius: 14px;\n                background: rgba(28, 28, 30, 0.92);\n                border: 1px solid rgba(255, 255, 255, 0.1);\n                box-shadow:\n                    0 18px 50px rgba(0, 0, 0, 0.45),\n                    0 0 0 1px rgba(255, 255, 255, 0.04) inset;\n                color: #f5f5f7;\n                transform: translateY(8px) scale(0.98);\n                opacity: 0;\n                transition:\n                    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),\n                    opacity 0.2s ease;\n                box-sizing: border-box;\n                overflow: hidden;\n                will-change: transform, opacity;\n            }\n\n            :host(._open) .dialog {\n                transform: translateY(0) scale(1);\n                opacity: 1;\n            }\n\n            :host(._closing) .dialog {\n                transform: translateY(6px) scale(0.98);\n                opacity: 0;\n            }\n\n            .input-row {\n                display: flex;\n                align-items: center;\n                gap: 12px;\n                min-height: 52px;\n                padding: 14px 18px;\n                box-sizing: border-box;\n            }\n\n            .dialog-icon {\n                flex-shrink: 0;\n                width: 20px;\n                height: 20px;\n                color: rgba(255, 255, 255, 0.45);\n                display: flex;\n                align-items: center;\n                justify-content: center;\n                pointer-events: none;\n            }\n\n            .dialog-icon svg {\n                width: 18px;\n                height: 18px;\n                display: block;\n            }\n\n            .input-wrap {\n                position: relative;\n                flex: 1;\n                min-width: 0;\n                display: flex;\n                align-items: center;\n            }\n\n            .ghost {\n                position: absolute;\n                inset: 0;\n                pointer-events: none;\n                display: flex;\n                align-items: center;\n                white-space: pre;\n                overflow: hidden;\n                font: 400 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n                letter-spacing: -0.01em;\n                color: inherit;\n            }\n\n            .ghost .mirror {\n                opacity: 0;\n            }\n\n            .ghost .suffix {\n                opacity: 0.35;\n            }\n\n            .dialog input {\n                position: relative;\n                z-index: 1;\n                flex: 1;\n                width: 100%;\n                min-width: 0;\n                border: 0;\n                outline: none;\n                background: transparent;\n                color: inherit;\n                /* 16px+ avoids iOS input zoom */\n                font: 400 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n                letter-spacing: -0.01em;\n                padding: 0;\n                margin: 0;\n                -webkit-appearance: none;\n                appearance: none;\n                border-radius: 0;\n            }\n\n            .dialog input::placeholder {\n                color: rgba(255, 255, 255, 0.35);\n            }\n\n            .dialog input::-webkit-search-decoration,\n            .dialog input::-webkit-search-cancel-button {\n                -webkit-appearance: none;\n            }\n\n            .suggestions {\n                list-style: none;\n                margin: 0;\n                padding: 0;\n                border-top: 1px solid transparent;\n                overflow-x: hidden;\n                overflow-y: auto;\n                -webkit-overflow-scrolling: touch;\n                overscroll-behavior: contain;\n                scrollbar-width: none;\n                -ms-overflow-style: none;\n                min-height: 0;\n                height: 0;\n                opacity: 0;\n                box-sizing: border-box;\n                transition:\n                    height 0.22s cubic-bezier(0.22, 1, 0.36, 1),\n                    opacity 0.18s ease,\n                    padding 0.22s ease,\n                    border-color 0.18s ease;\n            }\n\n            .suggestions::-webkit-scrollbar {\n                display: none;\n                width: 0;\n                height: 0;\n            }\n\n            .search-close {\n                flex-shrink: 0;\n                width: 28px;\n                height: 28px;\n                margin: 0;\n                padding: 0;\n                border: 0;\n                border-radius: 6px;\n                background: transparent;\n                color: rgba(255, 255, 255, 0.45);\n                display: flex;\n                align-items: center;\n                justify-content: center;\n                cursor: pointer;\n                -webkit-tap-highlight-color: transparent;\n                transition: color 0.2s ease;\n            }\n\n            .search-close svg {\n                width: 14px;\n                height: 14px;\n                display: block;\n                pointer-events: none;\n            }\n\n            .search-close:hover {\n                color: rgba(255, 255, 255, 0.85);\n            }\n\n            .search-close:active {\n                color: #fff;\n            }\n\n            :host(._theme-light) .search-close {\n                color: rgba(0, 0, 0, 0.35);\n            }\n\n            :host(._theme-light) .search-close:hover {\n                color: rgba(0, 0, 0, 0.75);\n            }\n\n            :host(._theme-light) .search-close:active {\n                color: rgba(0, 0, 0, 0.9);\n            }\n\n            .suggestions._visible {\n                padding: 4px 0 8px;\n                border-top-color: rgba(255, 255, 255, 0.08);\n                opacity: 1;\n            }\n\n            .suggestion {\n                display: flex;\n                align-items: center;\n                gap: 12px;\n                min-height: 40px;\n                padding: 8px 18px;\n                margin: 0 6px;\n                border-radius: 8px;\n                cursor: pointer;\n                box-sizing: border-box;\n                font: 400 14px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n                color: rgba(245, 245, 247, 0.88);\n                -webkit-tap-highlight-color: transparent;\n                min-width: 0;\n                overflow: hidden;\n                transition: background-color 0.35s ease-out, color 0.35s ease-out;\n            }\n\n            .suggestion:hover,\n            .suggestion._selected {\n                transition: background-color 0.05s ease, color 0.05s ease;\n            }\n\n            .suggestion-label {\n                flex: 0 0 auto;\n                max-width: calc(100% - 56px);\n                overflow: hidden;\n                text-overflow: ellipsis;\n                white-space: nowrap;\n            }\n\n            .suggestion-path {\n                flex: 1 1 0%;\n                margin-left: auto;\n                font-size: 12px;\n                opacity: 0.4;\n                white-space: nowrap;\n                overflow: hidden;\n                text-overflow: ellipsis;\n                min-width: 0;\n                text-align: right;\n            }\n\n            .suggestion-badge {\n                flex: 0 0 auto;\n                font-size: 10px;\n                font-weight: 600;\n                letter-spacing: 0.04em;\n                text-transform: uppercase;\n                opacity: 0.55;\n                padding: 2px 6px;\n                border-radius: 4px;\n                background: rgba(255, 255, 255, 0.08);\n                color: inherit;\n                white-space: nowrap;\n            }\n\n            .suggestion._folder .suggestion-label {\n                font-weight: 600;\n            }\n\n            .suggestion:hover {\n                background: rgba(255, 255, 255, 0.08);\n            }\n\n            .suggestion._selected {\n                background: rgba(255, 255, 255, 0.14);\n                color: #fff;\n            }\n\n            :host(._theme-light) .backdrop-scrim {\n                background: rgba(240, 242, 245, 0);\n            }\n\n            :host(._theme-light._open) .backdrop-scrim {\n                background: rgba(240, 242, 245, 0.62);\n            }\n\n            :host(._theme-light._closing) .backdrop-scrim {\n                background: rgba(240, 242, 245, 0);\n            }\n\n            :host(._theme-light) .dialog {\n                background: rgba(255, 255, 255, 0.94);\n                border-color: rgba(0, 0, 0, 0.08);\n                box-shadow:\n                    0 18px 50px rgba(0, 0, 0, 0.18),\n                    0 0 0 1px rgba(255, 255, 255, 0.6) inset;\n                color: #1d1d1f;\n            }\n\n            :host(._theme-light) .dialog-icon {\n                color: rgba(0, 0, 0, 0.35);\n            }\n\n            :host(._theme-light) .dialog input::placeholder {\n                color: rgba(0, 0, 0, 0.3);\n            }\n\n            :host(._theme-light) .suggestions {\n                border-top-color: rgba(0, 0, 0, 0.08);\n            }\n\n            :host(._theme-light) .suggestion {\n                color: rgba(29, 29, 31, 0.88);\n            }\n\n            :host(._theme-light) .suggestion:hover {\n                background: rgba(0, 0, 0, 0.05);\n            }\n\n            :host(._theme-light) .suggestion._selected {\n                background: rgba(0, 0, 0, 0.09);\n                color: #1d1d1f;\n            }\n\n            :host(._theme-light) .suggestion-path {\n                opacity: 0.45;\n            }\n\n            :host(._theme-light) .suggestion-badge {\n                background: rgba(0, 0, 0, 0.06);\n                opacity: 0.6;\n            }\n\n            @media (max-width: 640px) {\n                .input-row {\n                    min-height: 48px;\n                    padding: 12px 14px;\n                    gap: 10px;\n                }\n\n                .dialog {\n                    border-radius: 12px;\n                }\n\n                .dialog-icon,\n                .dialog-icon svg {\n                    width: 16px;\n                    height: 16px;\n                }\n\n                .search-close {\n                    width: 26px;\n                    height: 26px;\n                }\n\n                .search-close svg {\n                    width: 13px;\n                    height: 13px;\n                }\n\n                .suggestion {\n                    min-height: 44px;\n                    padding: 10px 14px;\n                    margin: 0 4px;\n                    font-size: 15px;\n                }\n            }\n\n            @media (min-width: 641px) {\n                .dialog input,\n                .ghost {\n                    font-size: 18px;\n                }\n            }\n        ";
 
         this.$backdrop = document.createElement('div');
         this.$backdrop.classList.add('backdrop');
@@ -1700,25 +1747,29 @@ class SearchOverlay {
         if (!entry || !entry.item) return;
 
         const target = entry.item;
-        let needsExpandWait = false;
+        let expandWaitMs = 0;
 
         // Expand ancestors (and the folder itself when selecting a folder).
         let node = entry.kind === 'folder' ? target : target.parent;
         while (node) {
+            const wasClosed = !!node._closed;
             if (node instanceof Folder) {
-                if (node._closed) needsExpandWait = true;
                 if (typeof node.expand === 'function') node.expand();
                 else if (typeof node.open === 'function') node.open();
             } else if (typeof node.expand === 'function') {
-                if (node._closed) needsExpandWait = true;
                 node.expand();
             } else if (typeof node.open === 'function') {
                 node.open();
             }
+            if (wasClosed && node.$children) {
+                // Slide duration scales with the expanded height; wait for the slowest one
+                const height = node.$children.__slideController?.fullHeight || 0;
+                expandWaitMs = Math.max(expandWaitMs, Effects.slideDurationForHeight(height));
+            }
             node = node.parent;
         }
 
-        const delay = needsExpandWait ? Effects.SLIDE_DURATION_MS + 30 : 40;
+        const delay = expandWaitMs > 0 ? expandWaitMs + 30 : 40;
         requestAnimationFrame(() => {
             setTimeout(() => {
                 if (!target.$el) return;
@@ -2751,6 +2802,8 @@ class ColorController extends Controller {
         this.$text.type = 'text';
         this.$text.value = this._hexToColor(value).toUpperCase(); // Display value in uppercase
         this.$text.tabIndex = -1;
+        // No CSS color (hex, rgb()/hsl() with alpha, longest color names) needs more
+        this.$text.maxLength = COLOR_TEXT_MAX_LENGTH;
 
         this.$display = document.createElement('div');
         this.$display.classList.add('color-display');
@@ -3409,6 +3462,12 @@ class CheckboxController extends Controller {
     constructor(parent, name, value = false) {
         super(parent, name, value, 'checkbox');
 
+        // Styled box in the panel theme; the native checkbox stays inside, invisible,
+        // so clicks, touch and form semantics keep working like the custom select
+        this.$box = document.createElement('span');
+        this.$box.classList.add('checkbox');
+        this.$box.innerHTML = ICON_SELECT_CHECK;
+
         this.$input = document.createElement('input');
         this.$input.type = 'checkbox';
         this.$input.checked = value;
@@ -3436,12 +3495,14 @@ class CheckboxController extends Controller {
             }
         });
 
-        this.$widget.appendChild(this.$input);
+        this.$box.appendChild(this.$input);
+        this.$widget.appendChild(this.$box);
         this.updateDisplay();
     }
 
     updateDisplay() {
         this.$input.checked = this._value;
+        if (this.$box) this.$box.classList.toggle('_checked', !!this._value);
     }
 }
 
@@ -5927,15 +5988,16 @@ class Folder {
 
     /**
      * Expands the folder (opens it if closed)
+     * @param {boolean} [scrollIntoView=true] - Scroll the panel so the folder fits; pass false for bulk expansion
      * @returns {Folder} - Returns this for chaining
      */
-    expand() {
+    expand(scrollIntoView = true) {
         if (this._closed) {
             this._closed = false;
             this.$el.classList.remove('_closed');
             Effects.slideDown(this.$children, () => {
                 this._onChildrenShown();
-                this._scrollIntoView();
+                if (scrollIntoView) this._scrollIntoView();
             });
             requestAnimationFrame(() => this._onChildrenShown());
         }
@@ -6465,7 +6527,7 @@ class DHGui {
         // Set initial width for wrapper (clamped for narrow viewports)
         // Compact: half the viewport, but never below MIN_WIDTH.
         const initialWidth = this._isCompactViewport()
-            ? Math.max(MIN_WIDTH, window.innerWidth * 0.5)
+            ? Math.max(MIN_WIDTH, this._viewportSize().width * 0.5)
             : this._width;
         this._width = this._clampWidthValue(initialWidth);
         this.$wrapper.style.width = this._width + 'px';
@@ -6495,6 +6557,8 @@ class DHGui {
         this._wasDragging = false;
         // Track scrolling state to prevent folder clicks after scrolling
         this._wasScrolling = false;
+        // Folders that were open before the last shake-collapse (restored on next shake)
+        this._shakeOpenFolders = null;
 
         // Setup folder toggle (only if not dragging)
         this.$title.addEventListener('click', (e) => {
@@ -6565,6 +6629,19 @@ class DHGui {
     }
 
     /**
+     * Viewport size available to fixed positioning. window.innerWidth/Height include a
+     * classic scrollbar, so measuring against them shifted the left margin by its width.
+     * @returns {{ width: number, height: number }}
+     */
+    _viewportSize() {
+        const root = document.documentElement;
+        return {
+            width: root.clientWidth || window.innerWidth,
+            height: root.clientHeight || window.innerHeight,
+        };
+    }
+
+    /**
      * Constrains panel position to viewport boundaries
      * Smoothly moves panel if it's outside viewport boundaries
      * @param {boolean} [immediate=false] - If true, skip ease animation
@@ -6575,8 +6652,7 @@ class DHGui {
         const rect = this.$el.getBoundingClientRect();
         const panelWidth = rect.width;
         const panelHeight = rect.height;
-        const viewportWidth = window.innerWidth;
-        const viewportHeight = window.innerHeight;
+        const { width: viewportWidth, height: viewportHeight } = this._viewportSize();
         const minMargin = this._isCompactViewport() ? 8 : 20; // Minimum distance from viewport edges
 
         // Get current position (support both left and right positioning)
@@ -6641,7 +6717,7 @@ class DHGui {
 
     /** @returns {boolean} */
     _isCompactViewport() {
-        return window.innerWidth <= COMPACT_MAX_WIDTH;
+        return this._viewportSize().width <= COMPACT_MAX_WIDTH;
     }
 
     /**
@@ -6663,7 +6739,7 @@ class DHGui {
     _clampWidthValue(width) {
         const margin = this._isCompactViewport() ? 8 : 20;
         const minWidth = MIN_WIDTH;
-        const maxWidth = Math.min(960, Math.max(minWidth, window.innerWidth - margin * 2));
+        const maxWidth = Math.min(960, Math.max(minWidth, this._viewportSize().width - margin * 2));
         return Math.max(minWidth, Math.min(Number(width) || minWidth, maxWidth));
     }
 
@@ -6840,10 +6916,10 @@ class DHGui {
                 cursor: grabbing !important;
             }
 
-            /* Remove outline from all interactive elements when focused */
-            .controller input:focus,
-            .controller button:focus,
-            .controller select:focus {
+            /* Remove browser focus rings everywhere in the panel (Tab, click / press):
+               the panel draws its own hover/active states */
+            :focus,
+            :focus-visible {
                 outline: none !important;
             }
 
@@ -7734,13 +7810,59 @@ class DHGui {
                 cursor: default;
             }
 
-            .controller._checkbox input[type="checkbox"] {
+            /* Custom checkbox: themed box, native input kept invisible on top */
+            .checkbox {
+                position: relative;
                 width: 18px;
                 height: 18px;
-                cursor: pointer;
-                accent-color: var(--accent-color);
-                margin: 0;
                 flex-shrink: 0;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                box-sizing: border-box;
+                border: 1px solid rgba(255, 255, 255, 0.22);
+                border-radius: 5px;
+                corner-shape: squircle;
+                background-color: rgba(255, 255, 255, 0.06);
+                color: #0b1a22;
+                cursor: pointer;
+                transition:
+                    background-color 0.15s ease,
+                    border-color 0.15s ease,
+                    color 0.15s ease;
+            }
+
+            .checkbox svg {
+                width: 12px;
+                height: 12px;
+                display: block;
+                pointer-events: none;
+                opacity: 0;
+                transform: scale(0.6);
+                transition: opacity 0.12s ease, transform 0.14s ease;
+            }
+
+            .checkbox._checked {
+                background-color: var(--accent-color);
+                border-color: var(--accent-color);
+            }
+
+            .checkbox._checked svg {
+                opacity: 1;
+                transform: scale(1);
+            }
+
+            .checkbox input[type="checkbox"] {
+                position: absolute;
+                inset: 0;
+                width: 100%;
+                height: 100%;
+                margin: 0;
+                padding: 0;
+                opacity: 0;
+                cursor: pointer;
+                -webkit-appearance: none;
+                appearance: none;
             }
 
             .controller._checkbox .controller-widget {
@@ -7748,6 +7870,40 @@ class DHGui {
                 padding: 8px 0;
                 margin: -8px 0;
                 cursor: pointer;
+            }
+
+            .controller._checkbox:hover .checkbox {
+                border-color: rgba(255, 255, 255, 0.35);
+                background-color: rgba(255, 255, 255, 0.1);
+            }
+
+            .controller._checkbox:hover .checkbox._checked {
+                border-color: var(--accent-color);
+                background-color: var(--accent-color);
+            }
+
+            .controller._checkbox._locked .checkbox {
+                cursor: default;
+            }
+
+            :host(._theme-light) .checkbox {
+                border-color: rgba(0, 0, 0, 0.25);
+                background-color: rgba(0, 0, 0, 0.05);
+            }
+
+            :host(._theme-light) .checkbox._checked {
+                background-color: var(--accent-color);
+                border-color: var(--accent-color);
+            }
+
+            :host(._theme-light) .controller._checkbox:hover .checkbox {
+                border-color: rgba(0, 0, 0, 0.4);
+                background-color: rgba(0, 0, 0, 0.09);
+            }
+
+            :host(._theme-light) .controller._checkbox:hover .checkbox._checked {
+                border-color: var(--accent-color);
+                background-color: var(--accent-color);
             }
 
             /* Slider styles */
@@ -8468,9 +8624,15 @@ class DHGui {
                 border-radius: 4px;
             }
 
-            :host(._compact) .controller._checkbox input[type="checkbox"] {
+            :host(._compact) .checkbox {
                 width: 16px;
                 height: 16px;
+                border-radius: 4px;
+            }
+
+            :host(._compact) .checkbox svg {
+                width: 10px;
+                height: 10px;
             }
 
             :host(._compact) .controller._checkbox .controller-widget {
@@ -8710,7 +8872,7 @@ class DHGui {
                 startRight = parseFloat(styleRight);
             } else {
                 // Calculate from getBoundingClientRect if right is not explicitly set
-                startRight = window.innerWidth - rect.right;
+                startRight = this._viewportSize().width - rect.right;
             }
             startTop = parseFloat(this.$el.style.top) || rect.top;
 
@@ -8792,18 +8954,7 @@ class DHGui {
             // Check for shake during dragging (not after release)
             if (!shakeTriggered && hasMoved && detectShake()) {
                 shakeTriggered = true;
-                // Don't toggle folders if panel is closed
-                if (!this._closed) {
-                    // Toggle only first-level folders (not nested folders)
-                    const hasOpenFirstLevelFolders = this.folders.some(folder => !folder._closed);
-                    if (hasOpenFirstLevelFolders) {
-                        // Close all first-level folders
-                        this.folders.forEach(folder => folder.collapse());
-                    } else {
-                        // Open all first-level folders
-                        this.folders.forEach(folder => folder.expand());
-                    }
-                }
+                this._toggleFoldersByShake();
             }
 
             e.preventDefault();
@@ -8889,6 +9040,54 @@ class DHGui {
         this.$title.addEventListener('touchstart', startDrag, { passive: false });
     }
 
+    /**
+     * Shake gesture handler: collapses the whole folder tree (remembering which folders
+     * were open, nested ones included), or restores exactly that set on the next shake.
+     * Bulk expansions skip per-folder scroll-into-view so the panel doesn't jump to the
+     * last expanded folder.
+     */
+    _toggleFoldersByShake() {
+        if (this._closed) {
+            // Fully collapsed panel: shake expands the panel and every folder, nested included
+            this._shakeOpenFolders = null;
+            this.expandAll();
+            return;
+        }
+
+        const hasOpenTopLevel = this.folders.some((folder) => !folder._closed);
+        if (hasOpenTopLevel) {
+            const open = [];
+            const collect = (container) => {
+                container.folders.forEach((folder) => {
+                    // Only folders that are actually open through their visible ancestors
+                    if (folder._closed) return;
+                    open.push(folder);
+                    collect(folder);
+                });
+            };
+            collect(this);
+            this._shakeOpenFolders = open;
+            // Collapse nested folders together with their parents so the next shake
+            // reopens only what was actually open
+            this.folders.forEach((folder) => folder.collapseAll());
+            return;
+        }
+
+        const remembered = this._shakeOpenFolders;
+        this._shakeOpenFolders = null;
+
+        if (remembered && remembered.length) {
+            // Parents come first in the collected order, so expanding restores the tree
+            remembered.forEach((folder) => {
+                if (folder._closed) folder.expand(false);
+            });
+            return;
+        }
+
+        // No remembered state (everything was closed before): open all top-level folders
+        this.folders.forEach((folder) => folder.expand(false));
+    }
+
     _hasOpenFolders() {
         // Check if any folder is open (recursively)
         const checkFolder = (folder) => {
@@ -8933,7 +9132,7 @@ class DHGui {
             const deltaX = clientX - startX;
 
             const minWidth = MIN_WIDTH;
-            const viewportWidth = window.innerWidth;
+            const viewportWidth = this._viewportSize().width;
             const minMargin = this._isCompactViewport() ? 8 : 20;
 
             // Resizing from left: when dragging right (deltaX > 0), decrease width
@@ -8943,7 +9142,7 @@ class DHGui {
             // Constrain width (min-width and max-width are set in CSS, but we also check here)
             // Max width is limited by CSS max-width (960px), viewport and current right position
             const rect = this.$el.getBoundingClientRect();
-            const currentRight = parseFloat(this.$el.style.right) || (window.innerWidth - rect.right);
+            const currentRight = parseFloat(this.$el.style.right) || (viewportWidth - rect.right);
             const maxWidthByViewport = viewportWidth - currentRight - minMargin;
             const maxWidthByCSS = 960; // CSS max-width
             const maxWidth = Math.min(maxWidthByViewport, maxWidthByCSS);
