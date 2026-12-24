@@ -8073,12 +8073,37 @@ class DHGui {
 
             .scroll-mask._top {
                 top: 38px;
-                background: linear-gradient(to bottom, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0.15) 50%, transparent 100%);
+                /* Curved falloff (quadratic ease-out): the opaque band stays compressed near
+                   the edge and transparency stretches out, so it reads as a shadow rolling
+                   off a cylindrical surface instead of a linear ramp */
+                background: linear-gradient(
+                    to bottom,
+                    rgba(0, 0, 0, 0.35) 0%,
+                    rgba(0, 0, 0, 0.2835) 10%,
+                    rgba(0, 0, 0, 0.224) 20%,
+                    rgba(0, 0, 0, 0.1618) 32%,
+                    rgba(0, 0, 0, 0.1059) 45%,
+                    rgba(0, 0, 0, 0.056) 60%,
+                    rgba(0, 0, 0, 0.0219) 75%,
+                    rgba(0, 0, 0, 0.005) 88%,
+                    transparent 100%
+                );
             }
 
             .scroll-mask._bottom {
                 bottom: 0;
-                background: linear-gradient(to top, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0.15) 50%, transparent 100%);
+                background: linear-gradient(
+                    to top,
+                    rgba(0, 0, 0, 0.35) 0%,
+                    rgba(0, 0, 0, 0.2835) 10%,
+                    rgba(0, 0, 0, 0.224) 20%,
+                    rgba(0, 0, 0, 0.1618) 32%,
+                    rgba(0, 0, 0, 0.1059) 45%,
+                    rgba(0, 0, 0, 0.056) 60%,
+                    rgba(0, 0, 0, 0.0219) 75%,
+                    rgba(0, 0, 0, 0.005) 88%,
+                    transparent 100%
+                );
             }
 
             /* Light theme — panel chrome on .wrapper */
