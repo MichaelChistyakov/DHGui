@@ -1,6 +1,5 @@
 // Centralized settings object for the game
 export const Settings = {
-    consoleEnabled: true,
     Render: {
         antialias: true,
         logarithmicDepthBuffer: false,

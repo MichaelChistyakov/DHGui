@@ -1,24 +1,27 @@
 # DHGui
 
-**v1.13** — a modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
+**v1.14** — a modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
 
-Drop in a single file, bind your settings object, and iterate in real time. Hold **Shift** while dragging sliders or the pose3d cube for fine adjustments.
+Drop in a single file, bind your settings object, and iterate in real time. Hold **Shift** while dragging sliders, the pose3d cube, or the aim / heading / stick / ease pads for fine adjustments.
 
 **Live demo:** [michaelchistyakov.com/projects/dhgui](https://michaelchistyakov.com/projects/dhgui/)
 
 ## Features
 
 - Controllers: `int`, `float`, `color`, `checkbox`, `select`, `button`, `text`, `image`, `canvas`, `pose2d`, `pose3d`, `angle`, `joystick`, `bezier`, `range`, `gradient`
-- **Shift+drag** fine control on `int` / `float` sliders (step by decimals / ±1) and on `pose3d` (slower rotation)
+- **Shift+drag** fine control on `int` / `float` sliders (step by decimals / ±1), on `pose3d` (slower rotation), and on `pose2d` / `angle` / `joystick` / `bezier` (10× slower pointer movement)
+- Canvas pads (`pose2d`, `pose3d`, `angle`, `joystick`, `bezier`) have a small reset button in the top-right corner that returns the value to its initial one; folder headers have a reset button (on hover) that resets every controller inside, and the panel header has a reset button for the whole panel
 - `decimals(n)` on floats — display + fine-step precision
 - Status marks (`NEW` / `EXPERIMENTAL` / `ESSENTIAL` / `DANGEROUS`) with line icons next to the label
 - Lock / unlock controllers (dimmed, non-interactive)
 - Native hover tooltips via `title()`
-- Nested folders with smooth expand / collapse
+- Nested folders with smooth expand / collapse; opening a folder near the bottom scrolls the panel so its content fits into view
 - Spotlight search over controllers and folders (fuzzy match, Russian and English input in the active keyboard layout, path hints)
 - Auto-generate UI from objects via `import()` and `connect()`
 - Color detection for hex strings, packed ints (`0xRRGGBB`), and `{ r, g, b[, a] }`
 - Persist state with `exportJSON()`, `saveLocal()`, `loadLocal()`
+- Copy button in the title bar (same icon as folder copy): copies all panel data to the clipboard as a JS object literal, the same way a folder's copy button does (`allowLocalSave`)
+- Optional auto-save to `localStorage` (`autoSaveToLocalStorage`, default `false`): changes are saved automatically and restored at start
 - Draggable panel, resizable width, shake gesture to toggle folders
 - Dark & light themes (`theme: 'toggle' | 'dark' | 'light'`), style isolation via Shadow DOM
 - Viewport-fixed layout with compact density on narrow screens or when the panel is resized below ~240px
@@ -92,7 +95,7 @@ media.canvas(myCanvasElement);
 
 ```js
 new DHGui(title?, container?, options?)
-// options defaults: { width: 280, searchEnabled: true, searchZIndex: 2147483000, theme: 'toggle' }
+// options defaults: { width: 280, searchEnabled: true, searchZIndex: 2147483000, allowLocalSave: true, autoSaveToLocalStorage: false, localStorageKey: 'DHGuiStorage', theme: 'toggle' }
 ```
 
 | Option | Default | Description |
@@ -100,6 +103,9 @@ new DHGui(title?, container?, options?)
 | `width` | `280` | Initial panel width (px) |
 | `searchEnabled` | `true` | Show search icon in the title bar |
 | `searchZIndex` | `2147483000` | `z-index` of the search overlay |
+| `allowLocalSave` | `true` | Show the save icon in the title bar; clicking copies all panel data to the clipboard |
+| `autoSaveToLocalStorage` | `false` | Save changes to `localStorage` automatically and restore them at start |
+| `localStorageKey` | `'DHGuiStorage'` | `localStorage` key for auto-save and for `saveLocal()` / `loadLocal()` |
 | `theme` | `'toggle'` | `'toggle'` shows the theme button; `'dark'` / `'light'` lock a fixed theme |
 
 Passing a number as the third argument is still treated as `width` for compatibility.
@@ -138,18 +144,18 @@ gui.toggleTheme(); // still available programmatically
 | --- | --- |
 | `int(name, value?, min?, max?)` | Integer slider + input (**Shift+drag** = ±1 per step) |
 | `float(name, value?, min?, max?)` | Float slider + input (**Shift+drag** = fine step; see `decimals()`) |
-| `color(name, value?)` | Color picker (hex) |
+| `color(name, value?)` | Color picker (hex); the text field accepts any CSS color — hex, `rgb()` / `rgba()`, `hsl()` / `hsla()`, HTML color names — and shows the resulting hex (invalid text falls back to black) |
 | `checkbox(name, value?)` | Boolean toggle |
 | `select(name, values, selectedValue?)` | Dropdown |
 | `button(name, callback)` | Clickable action |
 | `text(value?)` | Read-only text |
 | `image(src)` | Image preview |
 | `canvas(canvas)` | Live canvas preview |
-| `pose2d(name, value?)` | 2D pad on a 10×10 grid; value `{ x, y }` in `0..1` (live readout + animated reset) |
+| `pose2d(name, value?)` | 2D pad on a 10×10 grid; value `{ x, y }` in `0..1` (live readout + animated reset; **Shift+drag** = fine movement) |
 | `pose3d(name, value?)` | Draggable orientation cube; value unit quaternion `{ x, y, z, w }` (**Shift+drag** = fine rotation; live readout + animated reset) |
-| `angle(name, value?)` | Angle dial (ray + handle); value radians in `[0, 2π)`, `0` = +X, CCW; UI shows degrees (live readout + animated reset) |
-| `joystick(name, value?)` | Joystick pad (unit disk); value `{ x, y }` in `[-1, 1]`, clamped to circle |
-| `bezier(name, value?)` | Cubic-bezier easing editor; value `{ x1, y1, x2, y2 }` (CSS `cubic-bezier`) |
+| `angle(name, value?)` | Angle dial (ray + handle); value radians in `[0, 2π)`, `0` = +X, CCW; UI shows degrees (live readout + animated reset; **Shift+drag** = fine rotation) |
+| `joystick(name, value?)` | Joystick pad (unit disk); value `{ x, y }` in `[-1, 1]`, clamped to circle (**Shift+drag** = fine movement) |
+| `bezier(name, value?)` | Cubic-bezier easing editor; value `{ x1, y1, x2, y2 }` (CSS `cubic-bezier`; **Shift+drag** = fine movement) |
 | `range(name, value?, boundMin?, boundMax?)` | Dual-thumb range; value `{ min, max }` within bounds |
 | `gradient(name, value?)` | Gradient stops; value `[{ offset, color }, …]` (drag stops, drag away to remove, double-click to recolor, click empty to add; min 2 stops) |
 
@@ -168,7 +174,7 @@ gui.toggleTheme(); // still available programmatically
 
 ### Data & lifecycle
 
-`import` · `connect` · `exportJSON` · `loadJSON` · `saveLocal` · `loadLocal` · `reset` · `clear` · `destroy`
+`import` · `connect` · `getDataObject` · `exportJSON` · `loadJSON` · `copyData` · `saveLocal` · `loadLocal` · `reset` · `clear` · `destroy`
 
 ### Controller instance
 

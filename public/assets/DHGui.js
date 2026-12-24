@@ -1,4 +1,4 @@
-// V 1.13
+// V 1.14
 
 /*
 © 2026 Michael Chistyakov https://michaelchistyakov.com
@@ -67,6 +67,7 @@ Usage:
     // Touch-friendly; compact layout on narrow screens
     // Shift+drag slider = fine step (matches float decimals / int ±1)
     // Shift+drag pose3d cube = fine rotation
+    // Shift+drag aim / heading / stick / ease pads = 10× slower pointer movement
 */
 
 /** Absolute minimum panel width (px). */
@@ -77,6 +78,8 @@ const COMPACT_MAX_WIDTH = 640;
 const COMPACT_PANEL_WIDTH = 240;
 /** Shift+drag on a slider: mouse pixels per one control step (e.g. 0.001). */
 const SLIDER_FINE_PX_PER_STEP = 7;
+/** Shift+drag on pads/dials (pose2d, angle, joystick, bezier): pointer movement scale. */
+const PAD_FINE_DRAG_SCALE = 0.1;
 
 /** Magnifying-glass icon for the title search button. */
 const ICON_SEARCH =
@@ -90,9 +93,27 @@ const ICON_CLOSE =
 const ICON_THEME =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 2.5 A5.5 5.5 0 0 0 8 13.5 Z" fill="currentColor"/></svg>';
 
-/** Copy icon for folder headers. */
+/** Default localStorage key for the title-bar copy button and saveLocal()/loadLocal(). */
+const DEFAULT_LOCAL_STORAGE_KEY = 'DHGuiStorage';
+
+/** Auto-save delay after a controller value changed (ms). */
+const LOCAL_SAVE_DEBOUNCE_MS = 250;
+
+/** Chevron for the custom select trigger. */
+const ICON_SELECT_CHEVRON =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 6 L8 10.5 L12.5 6"/></svg>';
+
+/** Check mark for the selected option in the custom select menu. */
+const ICON_SELECT_CHECK =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5 L6.5 12 L13 4.5"/></svg>';
+
+/** Circular-arrow icon for the reset button on canvas pads. */
+const ICON_RESET =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>';
+
+/** Copy icon for folder headers and the title-bar copy button. */
 const ICON_FOLDER_COPY =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true" shape-rendering="geometricPrecision"><path d="M5.5 2A1.5 1.5 0 0 0 4 3.5V4h-.5A1.5 1.5 0 0 0 2 5.5v7A1.5 1.5 0 0 0 3.5 14h7a1.5 1.5 0 0 0 1.5-1.5V12h.5A1.5 1.5 0 0 0 14 10.5v-7A1.5 1.5 0 0 0 12.5 2h-7zM5 3.5a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5H12V5.5A1.5 1.5 0 0 0 10.5 4H5v-.5zM3.5 5h7a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5h-7a.5.5 0 0 1-.5-.5v-7a.5.5 0 0 1 .5-.5z"/></svg>';
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M5.5 2A1.5 1.5 0 0 0 4 3.5V4h-.5A1.5 1.5 0 0 0 2 5.5v7A1.5 1.5 0 0 0 3.5 14h7a1.5 1.5 0 0 0 1.5-1.5V12h.5A1.5 1.5 0 0 0 14 10.5v-7A1.5 1.5 0 0 0 12.5 2h-7zM5 3.5a.5.5 0 0 1 .5-.5h7a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5H12V5.5A1.5 1.5 0 0 0 10.5 4H5v-.5zM3.5 5h7a.5.5 0 0 1 .5.5v7a.5.5 0 0 1-.5.5h-7a.5.5 0 0 1-.5-.5v-7a.5.5 0 0 1 .5-.5z"/></svg>';
 
 /** Controller mark: NEW (outline star). */
 const ICON_MARK_NEW =
@@ -197,6 +218,24 @@ class Effects {
     /** Vertical slide offset (px) — keep small so content doesn't overlap the title. */
     static SLIDE_Y_OFFSET_PX = 2;
 
+    /** Open select menus (viewport-fixed) that must close when panels/folders collapse. */
+    static _openMenus = new Set();
+
+    static registerMenu(controller) {
+        Effects._openMenus.add(controller);
+    }
+
+    static unregisterMenu(controller) {
+        Effects._openMenus.delete(controller);
+    }
+
+    static closeAllMenus() {
+        for (const controller of Array.from(Effects._openMenus)) {
+            if (typeof controller.closeMenu === 'function') controller.closeMenu();
+        }
+        Effects._openMenus.clear();
+    }
+
     static easeInOutCubic(t) {
         return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     }
@@ -278,6 +317,7 @@ class Effects {
         }
         if (ctrl.value <= 0) {
             target.style.display = 'none';
+            Effects.closeAllMenus();
             if (handler && typeof handler === 'function') handler();
             return;
         }
@@ -417,8 +457,49 @@ class Utils {
             if (/^[0-9a-f]{3}$/i.test(trimmed)) {
                 return '#' + trimmed.split('').map((c) => c + c).join('');
             }
+            // Any CSS color string: rgb()/rgba(), hsl()/hsla(), named colors, ...
+            const css = Utils.parseCssColor(trimmed);
+            if (css) return css;
         }
         return '#ffffff';
+    }
+
+    /**
+     * Hidden element used to resolve CSS color strings with the browser's own parser.
+     * @returns {HTMLDivElement}
+     */
+    static colorProbe() {
+        if (Utils._colorProbe && Utils._colorProbe.isConnected) return Utils._colorProbe;
+        const el = document.createElement('div');
+        el.setAttribute('aria-hidden', 'true');
+        el.style.cssText =
+            'position:fixed;top:0;left:0;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none;';
+        (document.body || document.documentElement).appendChild(el);
+        Utils._colorProbe = el;
+        return el;
+    }
+
+    /**
+     * Parse any HTML-compatible CSS color into '#rrggbb'. The color string is assigned to a
+     * virtual element's background and read back in rgb() form (hsl/rgba/named colors all
+     * normalize there); transparent colors keep their rgb triplet.
+     * @param {string} text
+     * @returns {string|null} - Lowercase hex, or null when the text is not a color
+     */
+    static parseCssColor(text) {
+        const raw = String(text ?? '').trim();
+        if (!raw) return null;
+        const probe = Utils.colorProbe();
+        probe.style.backgroundColor = '';
+        probe.style.backgroundColor = raw;
+        // Invalid values are ignored by CSSOM, so an empty inline style means "not a color"
+        if (!probe.style.backgroundColor) return null;
+        const computed = getComputedStyle(probe).backgroundColor || '';
+        const match = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i.exec(computed);
+        if (!match) return null;
+        const toHex = (n) =>
+            Math.round(Math.min(255, Math.max(0, Number(n)))).toString(16).padStart(2, '0');
+        return '#' + toHex(match[1]) + toHex(match[2]) + toHex(match[3]);
     }
 
     /**
@@ -994,6 +1075,33 @@ class Utils {
         }
         return JSON.stringify(value);
     }
+
+    /**
+     * Synchronous clipboard copy through a hidden textarea inside the given host.
+     * Keeps the click a user gesture: async clipboard.writeText often rejects from
+     * a closed shadow root / unfocused canvas, and a .catch() fallback is too late
+     * for execCommand.
+     * @param {Node} host - Where to mount the temporary textarea (shadow root or body)
+     * @param {string} text
+     * @returns {boolean}
+     */
+    static copyTextSync(host, text) {
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;';
+            host.appendChild(ta);
+            ta.focus();
+            ta.select();
+            ta.setSelectionRange(0, text.length);
+            const ok = document.execCommand('copy');
+            host.removeChild(ta);
+            return !!ok;
+        } catch {
+            return false;
+        }
+    }
 }
 
 /**
@@ -1102,7 +1210,7 @@ class SearchOverlay {
         this._shadow = this.$host.attachShadow({ mode: 'closed' });
 
         const style = document.createElement('style');
-        style.textContent = "\n            :host {\n                position: fixed;\n                inset: 0;\n                width: 100%;\n                height: 100%;\n                height: 100dvh;\n                z-index: 2147483000;\n                display: block;\n                visibility: hidden;\n                pointer-events: none;\n                -webkit-tap-highlight-color: transparent;\n            }\n\n            :host(._open),\n            :host(._closing) {\n                visibility: visible;\n            }\n\n            :host(._open) {\n                pointer-events: auto;\n            }\n\n            :host(._closing) {\n                pointer-events: none;\n            }\n\n            .backdrop {\n                position: relative;\n                width: 100%;\n                height: 100%;\n                display: flex;\n                flex-direction: column;\n                align-items: center;\n                justify-content: flex-start;\n                padding:\n                    max(12px, min(18vh, 160px), env(safe-area-inset-top, 0px))\n                    max(16px, env(safe-area-inset-right, 0px))\n                    max(12px, env(safe-area-inset-bottom, 0px))\n                    max(16px, env(safe-area-inset-left, 0px));\n                box-sizing: border-box;\n                overflow: hidden;\n            }\n\n            .backdrop-scrim {\n                position: absolute;\n                inset: 0;\n                background: rgba(8, 10, 14, 0);\n                backdrop-filter: blur(10px);\n                -webkit-backdrop-filter: blur(10px);\n                transition: background-color 0.22s ease;\n                pointer-events: none;\n            }\n\n            :host(._open) .backdrop-scrim {\n                background: rgba(8, 10, 14, 0.52);\n            }\n\n            :host(._closing) .backdrop-scrim {\n                background: rgba(8, 10, 14, 0);\n            }\n\n            .dialog {\n                position: relative;\n                z-index: 1;\n                width: min(560px, 100%);\n                max-width: 100%;\n                max-height: 100%;\n                display: flex;\n                flex-direction: column;\n                align-items: stretch;\n                gap: 0;\n                padding: 0;\n                border-radius: 14px;\n                background: rgba(28, 28, 30, 0.92);\n                border: 1px solid rgba(255, 255, 255, 0.1);\n                box-shadow:\n                    0 18px 50px rgba(0, 0, 0, 0.45),\n                    0 0 0 1px rgba(255, 255, 255, 0.04) inset;\n                color: #f5f5f7;\n                transform: translateY(8px) scale(0.98);\n                opacity: 0;\n                transition:\n                    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),\n                    opacity 0.2s ease;\n                box-sizing: border-box;\n                overflow: hidden;\n                will-change: transform, opacity;\n            }\n\n            :host(._open) .dialog {\n                transform: translateY(0) scale(1);\n                opacity: 1;\n            }\n\n            :host(._closing) .dialog {\n                transform: translateY(6px) scale(0.98);\n                opacity: 0;\n            }\n\n            .input-row {\n                display: flex;\n                align-items: center;\n                gap: 12px;\n                min-height: 52px;\n                padding: 14px 18px;\n                box-sizing: border-box;\n            }\n\n            .dialog-icon {\n                flex-shrink: 0;\n                width: 20px;\n                height: 20px;\n                color: rgba(255, 255, 255, 0.45);\n                display: flex;\n                align-items: center;\n                justify-content: center;\n                pointer-events: none;\n            }\n\n            .dialog-icon svg {\n                width: 18px;\n                height: 18px;\n                display: block;\n            }\n\n            .input-wrap {\n                position: relative;\n                flex: 1;\n                min-width: 0;\n                display: flex;\n                align-items: center;\n            }\n\n            .ghost {\n                position: absolute;\n                inset: 0;\n                pointer-events: none;\n                display: flex;\n                align-items: center;\n                white-space: pre;\n                overflow: hidden;\n                font: 400 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n                letter-spacing: -0.01em;\n                color: inherit;\n            }\n\n            .ghost .mirror {\n                opacity: 0;\n            }\n\n            .ghost .suffix {\n                opacity: 0.35;\n            }\n\n            .dialog input {\n                position: relative;\n                z-index: 1;\n                flex: 1;\n                width: 100%;\n                min-width: 0;\n                border: 0;\n                outline: none;\n                background: transparent;\n                color: inherit;\n                /* 16px+ avoids iOS input zoom */\n                font: 400 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n                letter-spacing: -0.01em;\n                padding: 0;\n                margin: 0;\n                -webkit-appearance: none;\n                appearance: none;\n                border-radius: 0;\n            }\n\n            .dialog input::placeholder {\n                color: rgba(255, 255, 255, 0.35);\n            }\n\n            .dialog input::-webkit-search-decoration,\n            .dialog input::-webkit-search-cancel-button {\n                -webkit-appearance: none;\n            }\n\n            .suggestions {\n                list-style: none;\n                margin: 0;\n                padding: 0;\n                border-top: 1px solid transparent;\n                overflow-x: hidden;\n                overflow-y: auto;\n                -webkit-overflow-scrolling: touch;\n                overscroll-behavior: contain;\n                scrollbar-width: none;\n                -ms-overflow-style: none;\n                min-height: 0;\n                height: 0;\n                opacity: 0;\n                box-sizing: border-box;\n                transition:\n                    height 0.22s cubic-bezier(0.22, 1, 0.36, 1),\n                    opacity 0.18s ease,\n                    padding 0.22s ease,\n                    border-color 0.18s ease;\n            }\n\n            .suggestions::-webkit-scrollbar {\n                display: none;\n                width: 0;\n                height: 0;\n            }\n\n            .search-close {\n                flex-shrink: 0;\n                width: 28px;\n                height: 28px;\n                margin: 0;\n                padding: 0;\n                border: 0;\n                border-radius: 6px;\n                background: transparent;\n                color: rgba(255, 255, 255, 0.45);\n                display: flex;\n                align-items: center;\n                justify-content: center;\n                cursor: pointer;\n                -webkit-tap-highlight-color: transparent;\n                transition: color 0.2s ease;\n            }\n\n            .search-close svg {\n                width: 14px;\n                height: 14px;\n                display: block;\n                pointer-events: none;\n            }\n\n            .search-close:hover {\n                color: rgba(255, 255, 255, 0.85);\n            }\n\n            .search-close:active {\n                color: #fff;\n            }\n\n            :host(._theme-light) .search-close {\n                color: rgba(0, 0, 0, 0.35);\n            }\n\n            :host(._theme-light) .search-close:hover {\n                color: rgba(0, 0, 0, 0.75);\n            }\n\n            :host(._theme-light) .search-close:active {\n                color: rgba(0, 0, 0, 0.9);\n            }\n\n            .suggestions._visible {\n                padding: 4px 0 8px;\n                border-top-color: rgba(255, 255, 255, 0.08);\n                opacity: 1;\n            }\n\n            .suggestion {\n                display: flex;\n                align-items: center;\n                gap: 12px;\n                min-height: 40px;\n                padding: 8px 18px;\n                margin: 0 6px;\n                border-radius: 8px;\n                cursor: pointer;\n                box-sizing: border-box;\n                font: 400 14px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n                color: rgba(245, 245, 247, 0.88);\n                -webkit-tap-highlight-color: transparent;\n                min-width: 0;\n                overflow: hidden;\n                transition: background-color 0.35s ease-out, color 0.35s ease-out;\n            }\n\n            .suggestion:hover,\n            .suggestion._selected {\n                transition: background-color 0.05s ease, color 0.05s ease;\n            }\n\n            .suggestion-label {\n                flex: 0 0 auto;\n                max-width: calc(100% - 3.5rem);\n                overflow: hidden;\n                text-overflow: ellipsis;\n                white-space: nowrap;\n            }\n\n            .suggestion-path {\n                flex: 1 1 0%;\n                margin-left: auto;\n                font-size: 12px;\n                opacity: 0.4;\n                white-space: nowrap;\n                overflow: hidden;\n                text-overflow: ellipsis;\n                min-width: 0;\n                text-align: right;\n            }\n\n            .suggestion-badge {\n                flex: 0 0 auto;\n                font-size: 10px;\n                font-weight: 600;\n                letter-spacing: 0.04em;\n                text-transform: uppercase;\n                opacity: 0.55;\n                padding: 2px 6px;\n                border-radius: 4px;\n                background: rgba(255, 255, 255, 0.08);\n                color: inherit;\n                white-space: nowrap;\n            }\n\n            .suggestion._folder .suggestion-label {\n                font-weight: 600;\n            }\n\n            .suggestion:hover {\n                background: rgba(255, 255, 255, 0.08);\n            }\n\n            .suggestion._selected {\n                background: rgba(255, 255, 255, 0.14);\n                color: #fff;\n            }\n\n            :host(._theme-light) .backdrop-scrim {\n                background: rgba(240, 242, 245, 0);\n            }\n\n            :host(._theme-light._open) .backdrop-scrim {\n                background: rgba(240, 242, 245, 0.62);\n            }\n\n            :host(._theme-light._closing) .backdrop-scrim {\n                background: rgba(240, 242, 245, 0);\n            }\n\n            :host(._theme-light) .dialog {\n                background: rgba(255, 255, 255, 0.94);\n                border-color: rgba(0, 0, 0, 0.08);\n                box-shadow:\n                    0 18px 50px rgba(0, 0, 0, 0.18),\n                    0 0 0 1px rgba(255, 255, 255, 0.6) inset;\n                color: #1d1d1f;\n            }\n\n            :host(._theme-light) .dialog-icon {\n                color: rgba(0, 0, 0, 0.35);\n            }\n\n            :host(._theme-light) .dialog input::placeholder {\n                color: rgba(0, 0, 0, 0.3);\n            }\n\n            :host(._theme-light) .suggestions {\n                border-top-color: rgba(0, 0, 0, 0.08);\n            }\n\n            :host(._theme-light) .suggestion {\n                color: rgba(29, 29, 31, 0.88);\n            }\n\n            :host(._theme-light) .suggestion:hover {\n                background: rgba(0, 0, 0, 0.05);\n            }\n\n            :host(._theme-light) .suggestion._selected {\n                background: rgba(0, 0, 0, 0.09);\n                color: #1d1d1f;\n            }\n\n            :host(._theme-light) .suggestion-path {\n                opacity: 0.45;\n            }\n\n            :host(._theme-light) .suggestion-badge {\n                background: rgba(0, 0, 0, 0.06);\n                opacity: 0.6;\n            }\n\n            @media (max-width: 640px) {\n                .input-row {\n                    min-height: 48px;\n                    padding: 12px 14px;\n                    gap: 10px;\n                }\n\n                .dialog {\n                    border-radius: 12px;\n                }\n\n                .dialog-icon,\n                .dialog-icon svg {\n                    width: 16px;\n                    height: 16px;\n                }\n\n                .search-close {\n                    width: 26px;\n                    height: 26px;\n                }\n\n                .search-close svg {\n                    width: 13px;\n                    height: 13px;\n                }\n\n                .suggestion {\n                    min-height: 44px;\n                    padding: 10px 14px;\n                    margin: 0 4px;\n                    font-size: 15px;\n                }\n            }\n\n            @media (min-width: 641px) {\n                .dialog input,\n                .ghost {\n                    font-size: 18px;\n                }\n            }\n        ";
+        style.textContent = "\n            :host {\n                position: fixed;\n                inset: 0;\n                width: 100%;\n                height: 100%;\n                height: 100dvh;\n                z-index: 2147483000;\n                display: block;\n                visibility: hidden;\n                pointer-events: none;\n                -webkit-tap-highlight-color: transparent;\n                /* Typography starts here: inherited page values (rem-sized line-height, etc.) must not reach the search overlay */\n                font-size: 16px;\n                line-height: 1.4;\n                letter-spacing: normal;\n                box-sizing: border-box;\n                color: #f5f5f7;\n                -webkit-font-smoothing: antialiased;\n            }\n\n            :host(._open),\n            :host(._closing) {\n                visibility: visible;\n            }\n\n            :host(._open) {\n                pointer-events: auto;\n            }\n\n            :host(._closing) {\n                pointer-events: none;\n            }\n\n            /* Selection uses the panel palette instead of the system default */\n            ::selection {\n                background-color: #000000;\n                color: #ebebeb;\n            }\n\n            ::-moz-selection {\n                background-color: #000000;\n                color: #ebebeb;\n            }\n\n            :host(._theme-light) ::selection {\n                background-color: #e0e0e0;\n                color: #1a1a1a;\n            }\n\n            :host(._theme-light) ::-moz-selection {\n                background-color: #e0e0e0;\n                color: #1a1a1a;\n            }\n\n            .backdrop {\n                position: relative;\n                width: 100%;\n                height: 100%;\n                display: flex;\n                flex-direction: column;\n                align-items: center;\n                justify-content: flex-start;\n                padding:\n                    max(12px, min(18vh, 160px), env(safe-area-inset-top, 0px))\n                    max(16px, env(safe-area-inset-right, 0px))\n                    max(12px, env(safe-area-inset-bottom, 0px))\n                    max(16px, env(safe-area-inset-left, 0px));\n                box-sizing: border-box;\n                overflow: hidden;\n            }\n\n            .backdrop-scrim {\n                position: absolute;\n                inset: 0;\n                background: rgba(8, 10, 14, 0);\n                backdrop-filter: blur(10px);\n                -webkit-backdrop-filter: blur(10px);\n                transition: background-color 0.22s ease;\n                pointer-events: none;\n            }\n\n            :host(._open) .backdrop-scrim {\n                background: rgba(8, 10, 14, 0.52);\n            }\n\n            :host(._closing) .backdrop-scrim {\n                background: rgba(8, 10, 14, 0);\n            }\n\n            .dialog {\n                position: relative;\n                z-index: 1;\n                width: min(560px, 100%);\n                max-width: 100%;\n                max-height: 100%;\n                display: flex;\n                flex-direction: column;\n                align-items: stretch;\n                gap: 0;\n                padding: 0;\n                border-radius: 14px;\n                background: rgba(28, 28, 30, 0.92);\n                border: 1px solid rgba(255, 255, 255, 0.1);\n                box-shadow:\n                    0 18px 50px rgba(0, 0, 0, 0.45),\n                    0 0 0 1px rgba(255, 255, 255, 0.04) inset;\n                color: #f5f5f7;\n                transform: translateY(8px) scale(0.98);\n                opacity: 0;\n                transition:\n                    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),\n                    opacity 0.2s ease;\n                box-sizing: border-box;\n                overflow: hidden;\n                will-change: transform, opacity;\n            }\n\n            :host(._open) .dialog {\n                transform: translateY(0) scale(1);\n                opacity: 1;\n            }\n\n            :host(._closing) .dialog {\n                transform: translateY(6px) scale(0.98);\n                opacity: 0;\n            }\n\n            .input-row {\n                display: flex;\n                align-items: center;\n                gap: 12px;\n                min-height: 52px;\n                padding: 14px 18px;\n                box-sizing: border-box;\n            }\n\n            .dialog-icon {\n                flex-shrink: 0;\n                width: 20px;\n                height: 20px;\n                color: rgba(255, 255, 255, 0.45);\n                display: flex;\n                align-items: center;\n                justify-content: center;\n                pointer-events: none;\n            }\n\n            .dialog-icon svg {\n                width: 18px;\n                height: 18px;\n                display: block;\n            }\n\n            .input-wrap {\n                position: relative;\n                flex: 1;\n                min-width: 0;\n                display: flex;\n                align-items: center;\n            }\n\n            .ghost {\n                position: absolute;\n                inset: 0;\n                pointer-events: none;\n                display: flex;\n                align-items: center;\n                white-space: pre;\n                overflow: hidden;\n                font: 400 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n                letter-spacing: -0.01em;\n                color: inherit;\n            }\n\n            .ghost .mirror {\n                opacity: 0;\n            }\n\n            .ghost .suffix {\n                opacity: 0.35;\n            }\n\n            .dialog input {\n                position: relative;\n                z-index: 1;\n                flex: 1;\n                width: 100%;\n                min-width: 0;\n                border: 0;\n                outline: none;\n                background: transparent;\n                color: inherit;\n                /* 16px+ avoids iOS input zoom */\n                font: 400 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n                letter-spacing: -0.01em;\n                padding: 0;\n                margin: 0;\n                -webkit-appearance: none;\n                appearance: none;\n                border-radius: 0;\n            }\n\n            .dialog input::placeholder {\n                color: rgba(255, 255, 255, 0.35);\n            }\n\n            .dialog input::-webkit-search-decoration,\n            .dialog input::-webkit-search-cancel-button {\n                -webkit-appearance: none;\n            }\n\n            .suggestions {\n                list-style: none;\n                margin: 0;\n                padding: 0;\n                border-top: 1px solid transparent;\n                overflow-x: hidden;\n                overflow-y: auto;\n                -webkit-overflow-scrolling: touch;\n                overscroll-behavior: contain;\n                scrollbar-width: none;\n                -ms-overflow-style: none;\n                min-height: 0;\n                height: 0;\n                opacity: 0;\n                box-sizing: border-box;\n                transition:\n                    height 0.22s cubic-bezier(0.22, 1, 0.36, 1),\n                    opacity 0.18s ease,\n                    padding 0.22s ease,\n                    border-color 0.18s ease;\n            }\n\n            .suggestions::-webkit-scrollbar {\n                display: none;\n                width: 0;\n                height: 0;\n            }\n\n            .search-close {\n                flex-shrink: 0;\n                width: 28px;\n                height: 28px;\n                margin: 0;\n                padding: 0;\n                border: 0;\n                border-radius: 6px;\n                background: transparent;\n                color: rgba(255, 255, 255, 0.45);\n                display: flex;\n                align-items: center;\n                justify-content: center;\n                cursor: pointer;\n                -webkit-tap-highlight-color: transparent;\n                transition: color 0.2s ease;\n            }\n\n            .search-close svg {\n                width: 14px;\n                height: 14px;\n                display: block;\n                pointer-events: none;\n            }\n\n            .search-close:hover {\n                color: rgba(255, 255, 255, 0.85);\n            }\n\n            .search-close:active {\n                color: #fff;\n            }\n\n            :host(._theme-light) .search-close {\n                color: rgba(0, 0, 0, 0.35);\n            }\n\n            :host(._theme-light) .search-close:hover {\n                color: rgba(0, 0, 0, 0.75);\n            }\n\n            :host(._theme-light) .search-close:active {\n                color: rgba(0, 0, 0, 0.9);\n            }\n\n            .suggestions._visible {\n                padding: 4px 0 8px;\n                border-top-color: rgba(255, 255, 255, 0.08);\n                opacity: 1;\n            }\n\n            .suggestion {\n                display: flex;\n                align-items: center;\n                gap: 12px;\n                min-height: 40px;\n                padding: 8px 18px;\n                margin: 0 6px;\n                border-radius: 8px;\n                cursor: pointer;\n                box-sizing: border-box;\n                font: 400 14px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;\n                color: rgba(245, 245, 247, 0.88);\n                -webkit-tap-highlight-color: transparent;\n                min-width: 0;\n                overflow: hidden;\n                transition: background-color 0.35s ease-out, color 0.35s ease-out;\n            }\n\n            .suggestion:hover,\n            .suggestion._selected {\n                transition: background-color 0.05s ease, color 0.05s ease;\n            }\n\n            .suggestion-label {\n                flex: 0 0 auto;\n                max-width: calc(100% - 56px);\n                overflow: hidden;\n                text-overflow: ellipsis;\n                white-space: nowrap;\n            }\n\n            .suggestion-path {\n                flex: 1 1 0%;\n                margin-left: auto;\n                font-size: 12px;\n                opacity: 0.4;\n                white-space: nowrap;\n                overflow: hidden;\n                text-overflow: ellipsis;\n                min-width: 0;\n                text-align: right;\n            }\n\n            .suggestion-badge {\n                flex: 0 0 auto;\n                font-size: 10px;\n                font-weight: 600;\n                letter-spacing: 0.04em;\n                text-transform: uppercase;\n                opacity: 0.55;\n                padding: 2px 6px;\n                border-radius: 4px;\n                background: rgba(255, 255, 255, 0.08);\n                color: inherit;\n                white-space: nowrap;\n            }\n\n            .suggestion._folder .suggestion-label {\n                font-weight: 600;\n            }\n\n            .suggestion:hover {\n                background: rgba(255, 255, 255, 0.08);\n            }\n\n            .suggestion._selected {\n                background: rgba(255, 255, 255, 0.14);\n                color: #fff;\n            }\n\n            :host(._theme-light) .backdrop-scrim {\n                background: rgba(240, 242, 245, 0);\n            }\n\n            :host(._theme-light._open) .backdrop-scrim {\n                background: rgba(240, 242, 245, 0.62);\n            }\n\n            :host(._theme-light._closing) .backdrop-scrim {\n                background: rgba(240, 242, 245, 0);\n            }\n\n            :host(._theme-light) .dialog {\n                background: rgba(255, 255, 255, 0.94);\n                border-color: rgba(0, 0, 0, 0.08);\n                box-shadow:\n                    0 18px 50px rgba(0, 0, 0, 0.18),\n                    0 0 0 1px rgba(255, 255, 255, 0.6) inset;\n                color: #1d1d1f;\n            }\n\n            :host(._theme-light) .dialog-icon {\n                color: rgba(0, 0, 0, 0.35);\n            }\n\n            :host(._theme-light) .dialog input::placeholder {\n                color: rgba(0, 0, 0, 0.3);\n            }\n\n            :host(._theme-light) .suggestions {\n                border-top-color: rgba(0, 0, 0, 0.08);\n            }\n\n            :host(._theme-light) .suggestion {\n                color: rgba(29, 29, 31, 0.88);\n            }\n\n            :host(._theme-light) .suggestion:hover {\n                background: rgba(0, 0, 0, 0.05);\n            }\n\n            :host(._theme-light) .suggestion._selected {\n                background: rgba(0, 0, 0, 0.09);\n                color: #1d1d1f;\n            }\n\n            :host(._theme-light) .suggestion-path {\n                opacity: 0.45;\n            }\n\n            :host(._theme-light) .suggestion-badge {\n                background: rgba(0, 0, 0, 0.06);\n                opacity: 0.6;\n            }\n\n            @media (max-width: 640px) {\n                .input-row {\n                    min-height: 48px;\n                    padding: 12px 14px;\n                    gap: 10px;\n                }\n\n                .dialog {\n                    border-radius: 12px;\n                }\n\n                .dialog-icon,\n                .dialog-icon svg {\n                    width: 16px;\n                    height: 16px;\n                }\n\n                .search-close {\n                    width: 26px;\n                    height: 26px;\n                }\n\n                .search-close svg {\n                    width: 13px;\n                    height: 13px;\n                }\n\n                .suggestion {\n                    min-height: 44px;\n                    padding: 10px 14px;\n                    margin: 0 4px;\n                    font-size: 15px;\n                }\n            }\n\n            @media (min-width: 641px) {\n                .dialog input,\n                .ghost {\n                    font-size: 18px;\n                }\n            }\n        ";
 
         this.$backdrop = document.createElement('div');
         this.$backdrop.classList.add('backdrop');
@@ -1693,6 +1801,22 @@ class SearchOverlay {
 
 // --- Controller ---
 /**
+ * Brief accent flash + spinning icon on a reset button (same feedback as copy).
+ * @param {HTMLElement|null} btn
+ */
+function flashResetButton(btn) {
+    if (!btn) return;
+    btn.classList.remove('_resetting');
+    void btn.offsetWidth; // restart the spin on repeated clicks
+    btn.classList.add('_resetting');
+    clearTimeout(btn._resettingTimer);
+    btn._resettingTimer = setTimeout(() => {
+        btn.classList.remove('_resetting');
+        btn._resettingTimer = null;
+    }, 900);
+}
+
+/**
  * Base controller for GUI controls.
  */
 class Controller {
@@ -1743,6 +1867,13 @@ class Controller {
 
         this.parent.controllers.push(this);
         this.parent.$children.appendChild(this.$el);
+
+        // Start-up restore: the root panel applies a stored value once the
+        // controller is fully built (microtask) and local saving is enabled.
+        const root = this.parent && this.parent.root;
+        if (root && typeof root._registerLocalController === 'function') {
+            root._registerLocalController(this);
+        }
     }
 
     /**
@@ -1830,6 +1961,11 @@ class Controller {
     _callOnChange() {
         if (this._onChange) {
             this._onChange.call(this, this._value);
+        }
+        // Auto-save: let the root panel persist the change when local saving is on.
+        const root = this.parent && this.parent.root;
+        if (root && typeof root._scheduleLocalSave === 'function') {
+            root._scheduleLocalSave();
         }
     }
 
@@ -1925,6 +2061,41 @@ class Controller {
     locked(value) {
         if (value === undefined) return this._locked;
         return value ? this.lock() : this.unlock();
+    }
+
+    /**
+     * Puts a canvas control into a wrapper with a small reset button in its top-right
+     * corner, so the value can be returned to its initial one in a single click.
+     * @param {HTMLCanvasElement} canvas
+     */
+    _wrapCanvasWithReset(canvas) {
+        const wrap = document.createElement('div');
+        wrap.classList.add('pad-wrap');
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.classList.add('pad-reset');
+        btn.tabIndex = -1;
+        btn.title = 'Reset';
+        btn.setAttribute('aria-label', 'Reset');
+        btn.innerHTML = ICON_RESET;
+        // Keep the press away from the panel scroll-drag and the canvas drag handlers
+        btn.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+        });
+        btn.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.reset();
+            flashResetButton(btn);
+        });
+
+        wrap.appendChild(canvas);
+        wrap.appendChild(btn);
+        this.$widget.appendChild(wrap);
+        this.$resetBtn = btn;
     }
 
     /**
@@ -2569,6 +2740,7 @@ class FloatController extends Controller {
 class ColorController extends Controller {
     constructor(parent, name, value = '#ffffff') {
         super(parent, name, value, 'color');
+        this._textEditing = false;
 
         this.$input = document.createElement('input');
         this.$input.type = 'color';
@@ -2596,7 +2768,7 @@ class ColorController extends Controller {
             e.stopPropagation();
         });
 
-        // Select all text on click
+        // Select all text on click so the value is easy to replace
         this.$text.addEventListener('click', () => {
             this.$text.select();
         });
@@ -2604,33 +2776,68 @@ class ColorController extends Controller {
         // Stop event bubbling for keyboard events on text input
         this.$text.addEventListener('keydown', (e) => {
             e.stopPropagation();
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                this.$text.blur();
+            }
         });
         this.$text.addEventListener('keyup', (e) => {
             e.stopPropagation();
         });
 
-        // Hide color input when clicking outside (add listener only when text is focused)
+        // Hide color input when clicking outside (add listener only when text is focused).
+        // The panel lives in a closed shadow root: at document level both e.target and
+        // composedPath() are retargeted to the host, so use the pointer position instead.
         const hideColorInputOnOutsideClick = (e) => {
-            if (!this.$text.contains(e.target) &&
-                !this.$display.contains(e.target) &&
-                !this.$input.contains(e.target)) {
-                this.$text.blur();
-                // Prevent any action on the clicked element
-                e.preventDefault();
-                e.stopPropagation();
-            }
+            const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
+            const x = e.clientX;
+            const y = e.clientY;
+            const hitsField = [this.$text, this.$display, this.$input].some((el) => {
+                const r = el.getBoundingClientRect();
+                return (
+                    r.width > 0 &&
+                    r.height > 0 &&
+                    x >= r.left &&
+                    x <= r.right &&
+                    y >= r.top &&
+                    y <= r.bottom
+                );
+            });
+            const insideField =
+                hitsField ||
+                path.includes(this.$text) ||
+                path.includes(this.$display) ||
+                path.includes(this.$input) ||
+                this.$text.contains(e.target) ||
+                this.$display.contains(e.target) ||
+                this.$input.contains(e.target);
+            if (insideField) return;
+            this.$text.blur();
+            // Keyboard-activated clicks have no pointer coordinates: let them work
+            if (e.detail === 0 && x === 0 && y === 0) return;
+            // Prevent any action on the clicked element
+            e.preventDefault();
+            e.stopPropagation();
         };
 
         this.$text.addEventListener('focus', () => {
+            // While editing, typed text is never reformatted: any CSS color is applied live
+            this._textEditing = true;
+            this.$text.select();
             document.addEventListener('click', hideColorInputOnOutsideClick, true);
         });
 
         this.$text.addEventListener('blur', () => {
             document.removeEventListener('click', hideColorInputOnOutsideClick, true);
+            this._textEditing = false;
+            // Commit: any CSS color becomes hex; text that is not a color falls back to black
+            const hex = Utils.parseCssColor(this.$text.value);
+            this.value(hex || '#000000');
         });
 
         this.$text.addEventListener('input', () => {
-            const hex = this._hexToColor(this.$text.value);
+            // Accept hex, rgb()/rgba(), hsl()/hsla(), HTML color names, ...
+            const hex = Utils.parseCssColor(this.$text.value);
             if (hex) {
                 this.value(hex);
             }
@@ -2649,7 +2856,10 @@ class ColorController extends Controller {
     updateDisplay() {
         const hex = this._hexToColor(this._value);
         this.$input.value = hex;
-        this.$text.value = hex.toUpperCase();
+        // Keep the user's typed text intact while the field is focused (free deletion/editing)
+        if (!this._textEditing) {
+            this.$text.value = hex.toUpperCase();
+        }
         this.$display.style.backgroundColor = hex;
     }
 }
@@ -2710,6 +2920,11 @@ class ButtonController extends Controller {
 }
 
 // --- SelectController ---
+/**
+ * Custom-styled dropdown. A transparent native <select> stays on top of the trigger:
+ * touch devices keep the native picker, desktop intercepts the gesture and opens a
+ * themed listbox rendered in the panel host (outside .wrapper, so it isn't clipped).
+ */
 class SelectController extends Controller {
     constructor(parent, name, values, selectedValue) {
         const valueArray = Array.isArray(values) ? values : Object.values(values);
@@ -2727,37 +2942,465 @@ class SelectController extends Controller {
         this._values = valueArray;
         this._names = Array.isArray(values) ? values : Object.keys(values);
 
-        this.$select = document.createElement('select');
-        this.$select.tabIndex = -1;
-        this._names.forEach((name, index) => {
+        this._menu = null;
+        this._menuItems = [];
+        this._activeIndex = Math.max(0, this._values.indexOf(initialValue));
+        this._menuHandlers = null;
+        this._menuTimer = null;
+        this._menuClosing = false;
+
+        // Trigger
+        this.$select = document.createElement('div');
+        this.$select.classList.add('select');
+        this.$select.tabIndex = 0;
+        this.$select.setAttribute('role', 'combobox');
+        this.$select.setAttribute('aria-haspopup', 'listbox');
+        this.$select.setAttribute('aria-expanded', 'false');
+
+        this.$selectValue = document.createElement('span');
+        this.$selectValue.classList.add('select-value');
+
+        this.$selectArrow = document.createElement('span');
+        this.$selectArrow.classList.add('select-arrow');
+        this.$selectArrow.setAttribute('aria-hidden', 'true');
+        this.$selectArrow.innerHTML = ICON_SELECT_CHEVRON;
+
+        // Invisible native select: keeps mobile behaviour + form semantics
+        this.$input = document.createElement('select');
+        this.$input.classList.add('select-native');
+        this.$input.tabIndex = -1;
+        this._names.forEach((label, index) => {
             const option = document.createElement('option');
             option.value = index;
-            option.textContent = name;
-            this.$select.appendChild(option);
+            option.textContent = label;
+            this.$input.appendChild(option);
         });
 
-        this.$select.addEventListener('change', () => {
-            const selectedIndex = parseInt(this.$select.value);
-            this.value(this._values[selectedIndex]);
+        this.$input.addEventListener('change', () => {
+            const index = parseInt(this.$input.value, 10);
+            if (!Number.isInteger(index)) return;
+            this._setIndex(index, true);
         });
 
-        // Stop event bubbling for keyboard events on select
+        // Desktop: keep the native popup closed and use the themed menu instead.
+        // Runs on the native select's own target phase, so a second click on an
+        // already-open trigger is unambiguous — toggle.
+        // One click fires both pointerdown and mousedown: handle the gesture once.
+        let gestureHandled = false;
+        const intercept = (e) => {
+            if (this._isTouch(e)) return; // native picker on touch devices
+            if (e.cancelable) e.preventDefault();
+            e.stopPropagation();
+            if (e.type === 'mousedown' && gestureHandled) return;
+            gestureHandled = true;
+            this.toggleMenu();
+        };
+        const endGesture = () => { gestureHandled = false; };
+        this.$input.addEventListener('pointerup', endGesture);
+        this.$input.addEventListener('pointercancel', endGesture);
+        this.$input.addEventListener('pointerdown', intercept);
+        this.$input.addEventListener('mousedown', intercept);
+        this.$input.addEventListener('click', (e) => {
+            if (this._isTouch(e)) return;
+            if (e.cancelable) e.preventDefault();
+        });
+
+        // Keyboard on the trigger
         this.$select.addEventListener('keydown', (e) => {
             e.stopPropagation();
+            const len = this._values.length;
+            if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                this.openMenu();
+                if (e.key === 'ArrowDown') this._setActive((this._activeIndex + 1) % Math.max(1, len));
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                this.openMenu();
+                this._setActive((this._activeIndex - 1 + len) % Math.max(1, len));
+            } else if (e.key === 'Escape') {
+                this.closeMenu();
+            }
         });
-        this.$select.addEventListener('keyup', (e) => {
-            e.stopPropagation();
+        this.$select.addEventListener('blur', (e) => {
+            const next = e.relatedTarget;
+            if (this._menu && next && this._menu.contains(next)) return;
+            this.closeMenu();
         });
+
+        this.$select.appendChild(this.$selectValue);
+        this.$select.appendChild(this.$selectArrow);
+        this.$select.appendChild(this.$input);
 
         this.$widget.appendChild(this.$select);
         this.updateDisplay();
     }
 
+    /**
+     * True when the gesture comes from a touch-capable device.
+     * @param {PointerEvent|MouseEvent} [e]
+     * @returns {boolean}
+     */
+    _isTouch(e) {
+        if (e && e.pointerType === 'touch') return true;
+        if (e && e.sourceCapabilities && e.sourceCapabilities.firesTouchEvents) return true;
+        if (e && e.type === 'touchstart') return true;
+        if (e && typeof e.pointerType === 'string' && e.pointerType !== '') return false;
+        if (typeof window.matchMedia === 'function' && window.matchMedia('(hover: none)').matches) return true;
+        return false;
+    }
+
+    /**
+     * Container for the dropdown. It must live INSIDE the shadow root: light-DOM
+     * children of the host are not rendered (unless slotted) and shadow styles do
+     * not reach them. Appending next to .wrapper also keeps the menu clear of
+     * .wrapper's overflow clipping.
+     * @returns {HTMLElement}
+     */
+    _menuHost() {
+        const root = this.parent && this.parent.root;
+        if (root && root.shadowRoot) return root.shadowRoot;
+        if (root && root.$el) return root.$el;
+        return this.$el;
+    }
+
+    openMenu() {
+        if (this._locked || !this._values.length) return;
+        if (this._hidden) return;
+        // Re-open while the fade-out is still running: cancel it and start clean.
+        if (this._menu) {
+            if (!this._menuClosing) return;
+            this._removeMenu();
+        }
+
+        const menu = document.createElement('div');
+        menu.classList.add('select-menu');
+        menu.setAttribute('role', 'listbox');
+        menu.tabIndex = -1;
+
+        this._menuItems = [];
+        this._names.forEach((label, index) => {
+            const item = document.createElement('div');
+            item.classList.add('select-option');
+            item.setAttribute('role', 'option');
+            item.dataset.index = String(index);
+
+            const text = document.createElement('span');
+            text.classList.add('select-option-label');
+            text.textContent = label == null ? '' : String(label);
+
+            const check = document.createElement('span');
+            check.classList.add('select-option-check');
+            check.setAttribute('aria-hidden', 'true');
+            check.innerHTML = ICON_SELECT_CHECK;
+
+            item.appendChild(text);
+            item.appendChild(check);
+            item.addEventListener('pointerenter', () => this._setActive(index));
+            item.addEventListener('mousedown', (e) => e.preventDefault());
+            item.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this._pick(index);
+            });
+
+            menu.appendChild(item);
+            this._menuItems.push(item);
+        });
+
+        this._menuHost().appendChild(menu);
+        this._menu = menu;
+        Effects.registerMenu(this);
+
+        // Keep focus on the trigger while clicking options (prevents blur-close).
+        menu.addEventListener('mousedown', (e) => {
+            if (e.target !== menu) e.preventDefault();
+        });
+
+        this.$select.classList.add('_open');
+        this.$select.setAttribute('aria-expanded', 'true');
+        this._positionMenu();
+        this._syncOptions();
+
+        // The shadow root is closed: composedPath() seen from a document listener never
+// contains shadow children, and document *capture* runs before the menu itself.
+// So listen in the bubble phase — by then the menu's own handlers already ran —
+// and close only when the gesture started outside the trigger/menu.
+let startedInside = false;
+const markInside = (e) => {
+    const target = e.target;
+    if (!target) return;
+    startedInside = startedInside || !!(menu.contains(target) || this.$select.contains(target));
+};
+// Capture on the menu (an ancestor of the options), bubble on the trigger:
+// openMenu() runs during the trigger's target phase, so a capture listener
+// registered there would be too late for the very gesture that opens the menu.
+menu.addEventListener('pointerdown', markInside, true);
+menu.addEventListener('mousedown', markInside, true);
+this.$select.addEventListener('pointerdown', markInside);
+this.$select.addEventListener('mousedown', markInside);
+
+const onPointerDown = () => {
+    const wasInside = startedInside;
+    startedInside = false;
+    if (wasInside) return;
+    this.closeMenu();
+};
+        const onKeyDown = (e) => {
+            if (!this._menu) return;
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                this.closeMenu();
+                this.$select.focus({ preventScroll: true });
+                return;
+            }
+            if (e.key === 'Tab') {
+                this.closeMenu();
+                return;
+            }
+            const len = this._values.length;
+            if (!len) return;
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                e.stopPropagation();
+                const dir = e.key === 'ArrowDown' ? 1 : -1;
+                this._setActive((this._activeIndex + dir + len) % len);
+                return;
+            }
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                e.stopPropagation();
+                this._pick(this._activeIndex);
+            }
+        };
+        const reposition = () => {
+            if (!this._menu) return;
+            this._positionMenu();
+        };
+        // Panel list scrolling moves the trigger — drop the menu instead of chasing it.
+        const closeOnScroll = () => this.closeMenu();
+
+        this._menuHandlers = { onPointerDown, onKeyDown, reposition, markInside, closeOnScroll };
+        // Bubble phase: menu handlers run first, so startedInside is known by now.
+        document.addEventListener('pointerdown', onPointerDown);
+        document.addEventListener('mousedown', onPointerDown);
+        document.addEventListener('keydown', onKeyDown, true);
+        window.addEventListener('resize', reposition);
+        window.addEventListener('scroll', reposition, true);
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', reposition);
+            window.visualViewport.addEventListener('scroll', reposition);
+        }
+        const scroller = this._scroller();
+        if (scroller) scroller.addEventListener('scroll', closeOnScroll, { passive: true });
+    }
+
+    /** Scrollable controller list of the panel. */
+    _scroller() {
+        const root = this.parent && this.parent.root;
+        return root && root.$children ? root.$children : null;
+    }
+
+    /**
+     * Close the dropdown with a short fade-out.
+     * @param {boolean} [immediate] - Skip the animation (e.g. panel teardown)
+     */
+    closeMenu(immediate = false) {
+        if (!this._menu) return;
+        if (this._menuClosing) return;
+
+        this.$select.classList.remove('_open');
+        this.$select.setAttribute('aria-expanded', 'false');
+
+        if (immediate || this._prefersReducedMotion()) {
+            this._removeMenu();
+            return;
+        }
+
+        this._menuClosing = true;
+        this._menu.classList.add('_closing');
+        this._menuTimer = setTimeout(() => {
+            this._menuTimer = null;
+            this._removeMenu();
+        }, SelectController.CLOSE_MS);
+    }
+
+    /** Fade-out duration, kept in sync with the `.select-menu` transition. */
+    static CLOSE_MS = 140;
+
+    _prefersReducedMotion() {
+        return typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
+
+    /** Tear down listeners and remove the menu node. */
+    _removeMenu() {
+        const menu = this._menu;
+        if (!menu) return;
+        this._menu = null;
+        this._menuClosing = false;
+        this._menuItems = [];
+        Effects.unregisterMenu(this);
+
+        if (this._menuTimer) {
+            clearTimeout(this._menuTimer);
+            this._menuTimer = null;
+        }
+
+        if (this._menuHandlers) {
+            const { onPointerDown, onKeyDown, reposition, markInside, closeOnScroll } = this._menuHandlers;
+            this._menuHandlers = null;
+            document.removeEventListener('pointerdown', onPointerDown);
+            document.removeEventListener('mousedown', onPointerDown);
+            document.removeEventListener('keydown', onKeyDown, true);
+            window.removeEventListener('resize', reposition);
+            window.removeEventListener('scroll', reposition, true);
+            if (window.visualViewport) {
+                window.visualViewport.removeEventListener('resize', reposition);
+                window.visualViewport.removeEventListener('scroll', reposition);
+            }
+            const scroller = this._scroller();
+            if (scroller) scroller.removeEventListener('scroll', closeOnScroll);
+            menu.removeEventListener('pointerdown', markInside, true);
+            menu.removeEventListener('mousedown', markInside, true);
+            this.$select.removeEventListener('pointerdown', markInside);
+            this.$select.removeEventListener('mousedown', markInside);
+        }
+
+        if (menu.parentNode) menu.parentNode.removeChild(menu);
+    }
+
+    /**
+     * Choose an option, then close with the fade-out.
+     * @param {number} index
+     */
+    _pick(index) {
+        this._setIndex(index, true);
+        this.closeMenu();
+        this.$select.focus({ preventScroll: true });
+    }
+
+    toggleMenu() {
+        if (this._menu && !this._menuClosing) this.closeMenu();
+        else this.openMenu();
+    }
+
+    /** Place the menu under (or above) the trigger, clamped to the viewport. */
+    _positionMenu() {
+        const menu = this._menu;
+        if (!menu) return;
+        const rect = this.$select.getBoundingClientRect();
+        if (!rect.width && !rect.height) return; // controller hidden / not laid out
+
+        const margin = 8;
+        const gap = 4;
+
+        const vv = window.visualViewport;
+        const vw = vv ? vv.width : window.innerWidth;
+        const vh = vv ? vv.height : window.innerHeight;
+        const vOffX = vv ? vv.offsetLeft : 0;
+        const vOffY = vv ? vv.offsetTop : 0;
+
+        menu.style.maxHeight = Math.max(96, vh - margin * 2) + 'px';
+        menu.style.minWidth = Math.round(rect.width) + 'px';
+        menu.style.left = '0px';
+        menu.style.top = '0px';
+
+        const menuW = menu.offsetWidth;
+        const menuH = menu.offsetHeight;
+
+        let left = rect.left;
+        left = Math.max(vOffX + margin, Math.min(left, vOffX + vw - menuW - margin));
+
+        let top = rect.bottom + gap;
+        if (top + menuH > vOffY + vh - margin) {
+            const above = rect.top - gap - menuH;
+            top = above >= vOffY + margin ? above : Math.max(vOffY + margin, vOffY + vh - menuH - margin);
+        }
+
+        menu.style.left = Math.round(left) + 'px';
+        menu.style.top = Math.round(top) + 'px';
+    }
+
+    _setActive(index) {
+        if (!this._menuItems.length) return;
+        const len = this._menuItems.length;
+        this._activeIndex = ((index % len) + len) % len;
+        this._menuItems.forEach((item, i) => {
+            item.classList.toggle('_active', i === this._activeIndex);
+        });
+        const active = this._menuItems[this._activeIndex];
+        if (active && active.scrollIntoView) {
+            active.scrollIntoView({ block: 'nearest' });
+        }
+    }
+
+    _syncOptions() {
+        const selectedIndex = this._values.indexOf(this._value);
+        this._activeIndex = selectedIndex >= 0 ? selectedIndex : 0;
+        this._menuItems.forEach((item, i) => {
+            const isSelected = i === selectedIndex;
+            item.classList.toggle('_selected', isSelected);
+            item.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+            item.classList.toggle('_active', i === this._activeIndex);
+        });
+    }
+
+    /**
+     * Select by index and sync native + trigger display.
+     * @param {number} index
+     * @param {boolean} [notify] - Call the change handler
+     */
+    _setIndex(index, notify) {
+        if (!Number.isInteger(index) || index < 0 || index >= this._values.length) return;
+        const next = this._values[index];
+        this._activeIndex = index;
+        if (notify) {
+            this.value(next);
+        } else {
+            this._value = next;
+            this.updateDisplay();
+        }
+    }
+
+    /**
+     * Gets or sets the selected value.
+     * @param {*} [value]
+     * @returns {*|SelectController}
+     */
+    value(value) {
+        if (value === undefined) return this._value;
+        if (!this._values.includes(value)) return this;
+        this._value = value;
+        this._callOnChange();
+        this.updateDisplay();
+        return this;
+    }
+
+    lock() {
+        this.closeMenu(true);
+        return super.lock();
+    }
+
+    hide() {
+        this.closeMenu(true);
+        return super.hide();
+    }
+
+    destroy() {
+        this.closeMenu(true);
+        return super.destroy();
+    }
+
     updateDisplay() {
         const index = this._values.indexOf(this._value);
-        if (index >= 0) {
-            this.$select.value = index;
+        const safeIndex = index >= 0 ? index : 0;
+        if (this.$input) this.$input.value = String(safeIndex);
+        if (this.$selectValue) {
+            const label = this._names[safeIndex];
+            this.$selectValue.textContent = label == null ? '' : String(label);
         }
+        if (this._menu) this._syncOptions();
     }
 }
 
@@ -2916,22 +3559,26 @@ class Pose2DController extends Controller {
         this._initialValue = { x: normalized.x, y: normalized.y };
         this._value = { x: normalized.x, y: normalized.y };
         this._dragging = false;
+        this._fineDrag = false;
+        this._lastPointerX = 0;
+        this._lastPointerY = 0;
         this._resetTween = { value: 0 };
 
         this.$canvas = document.createElement('canvas');
         this.$canvas.classList.add('pose2d-pad');
         this.$canvas.setAttribute('aria-label', name || 'Pose 2D');
-        this.$widget.appendChild(this.$canvas);
+        this._wrapCanvasWithReset(this.$canvas);
         this._ctx = this.$canvas.getContext('2d');
 
         this._onPointerMove = (e) => {
             if (!this._dragging) return;
             e.preventDefault();
-            this._setFromPointer(e);
+            this._dragTo(e);
         };
         this._onPointerUp = () => {
             if (!this._dragging) return;
             this._dragging = false;
+            this._fineDrag = false;
             document.removeEventListener('mousemove', this._onPointerMove);
             document.removeEventListener('touchmove', this._onPointerMove);
             document.removeEventListener('mouseup', this._onPointerUp);
@@ -2944,7 +3591,14 @@ class Pose2DController extends Controller {
             e.stopPropagation();
             SimpleTweener.remove(this._resetTween);
             this._dragging = true;
-            this._setFromPointer(e);
+            const { x, y } = Utils.getPointerClient(e);
+            this._lastPointerX = x;
+            this._lastPointerY = y;
+            this._fineDrag = !!e.shiftKey;
+            // Shift+drag is relative: keep the current value instead of snapping to the pointer
+            if (!this._fineDrag) {
+                this._setFromPointer(e);
+            }
             document.addEventListener('mousemove', this._onPointerMove);
             document.addEventListener('touchmove', this._onPointerMove, { passive: false });
             document.addEventListener('mouseup', this._onPointerUp);
@@ -2963,6 +3617,31 @@ class Pose2DController extends Controller {
         return !!(root && root._theme === 'light');
     }
 
+    /**
+     * Pointer move while dragging: absolute tracking, or relative Shift+drag (10× slower).
+     * @param {MouseEvent|TouchEvent} e
+     */
+    _dragTo(e) {
+        const { x, y } = Utils.getPointerClient(e);
+        if (e.shiftKey) {
+            if (!this._fineDrag) {
+                // Entering fine mode mid-drag: continue from the current value
+                this._fineDrag = true;
+                this._lastPointerX = x;
+                this._lastPointerY = y;
+                return;
+            }
+            this._setFromPointerDelta(x - this._lastPointerX, y - this._lastPointerY);
+            this._lastPointerX = x;
+            this._lastPointerY = y;
+            return;
+        }
+        this._fineDrag = false;
+        this._lastPointerX = x;
+        this._lastPointerY = y;
+        this._setFromPointer(e);
+    }
+
     _setFromPointer(e) {
         const rect = this.$canvas.getBoundingClientRect();
         const { x: clientX, y: clientY } = Utils.getPointerClient(e);
@@ -2974,6 +3653,24 @@ class Pose2DController extends Controller {
         ny = Math.min(1, Math.max(0, ny));
         // Screen Y grows down; pose Y grows up.
         this._value = { x: nx, y: 1 - ny };
+        this._callOnChange();
+        this.updateDisplay();
+    }
+
+    /**
+     * Shift+drag: move the value by the pointer delta scaled down by PAD_FINE_DRAG_SCALE.
+     * @param {number} dx
+     * @param {number} dy
+     */
+    _setFromPointerDelta(dx, dy) {
+        const rect = this.$canvas.getBoundingClientRect();
+        const innerW = Math.max(1, rect.width);
+        const innerH = Math.max(1, rect.height);
+        // Screen Y grows down; pose Y grows up.
+        this._value = Utils.normalizePose2d({
+            x: this._value.x + (dx / innerW) * PAD_FINE_DRAG_SCALE,
+            y: this._value.y - (dy / innerH) * PAD_FINE_DRAG_SCALE,
+        });
         this._callOnChange();
         this.updateDisplay();
     }
@@ -3122,7 +3819,7 @@ class Pose3DController extends Controller {
         this.$canvas = document.createElement('canvas');
         this.$canvas.classList.add('pose3d-view');
         this.$canvas.setAttribute('aria-label', name || 'Pose 3D');
-        this.$widget.appendChild(this.$canvas);
+        this._wrapCanvasWithReset(this.$canvas);
         this._ctx = this.$canvas.getContext('2d');
 
         this._onPointerMove = (e) => {
@@ -3418,22 +4115,27 @@ class AngleController extends Controller {
         this._initialValue = normalized;
         this._value = normalized;
         this._dragging = false;
+        this._fineDrag = false;
+        this._lastPointerAngle = 0;
+        this._fineAngleUsable = false;
         this._resetTween = { value: 0 };
 
         this.$canvas = document.createElement('canvas');
         this.$canvas.classList.add('angle-dial');
         this.$canvas.setAttribute('aria-label', name || 'Angle');
-        this.$widget.appendChild(this.$canvas);
+        this._wrapCanvasWithReset(this.$canvas);
         this._ctx = this.$canvas.getContext('2d');
 
         this._onPointerMove = (e) => {
             if (!this._dragging) return;
             e.preventDefault();
-            this._setFromPointer(e);
+            this._dragTo(e);
         };
         this._onPointerUp = () => {
             if (!this._dragging) return;
             this._dragging = false;
+            this._fineDrag = false;
+            this._fineAngleUsable = false;
             document.removeEventListener('mousemove', this._onPointerMove);
             document.removeEventListener('touchmove', this._onPointerMove);
             document.removeEventListener('mouseup', this._onPointerUp);
@@ -3446,7 +4148,16 @@ class AngleController extends Controller {
             e.stopPropagation();
             SimpleTweener.remove(this._resetTween);
             this._dragging = true;
-            this._setFromPointer(e);
+            this._fineDrag = !!e.shiftKey;
+            // Shift+drag is relative: keep the current angle instead of snapping to the pointer
+            if (this._fineDrag) {
+                const { x, y } = Utils.getPointerClient(e);
+                const polar = this._pointerPolar(x, y);
+                this._lastPointerAngle = polar.angle;
+                this._fineAngleUsable = polar.radius >= this._fineMinRadius();
+            } else {
+                this._setFromPointer(e);
+            }
             document.addEventListener('mousemove', this._onPointerMove);
             document.addEventListener('touchmove', this._onPointerMove, { passive: false });
             document.addEventListener('mouseup', this._onPointerUp);
@@ -3465,15 +4176,70 @@ class AngleController extends Controller {
         return !!(root && root._theme === 'light');
     }
 
-    _setFromPointer(e) {
+    /**
+     * Pointer move while dragging: absolute tracking, or Shift+drag where the needle
+     * follows the pointer's rotation around the dial center, 10× slower.
+     * @param {MouseEvent|TouchEvent} e
+     */
+    _dragTo(e) {
+        const { x, y } = Utils.getPointerClient(e);
+        if (e.shiftKey) {
+            const { angle, radius } = this._pointerPolar(x, y);
+            const usable = radius >= this._fineMinRadius();
+            if (!this._fineDrag) {
+                // Entering fine mode mid-drag: continue from the current angle
+                this._fineDrag = true;
+                this._lastPointerAngle = angle;
+                this._fineAngleUsable = usable;
+                return;
+            }
+            if (usable && this._fineAngleUsable) {
+                let delta = angle - this._lastPointerAngle;
+                if (delta > Math.PI) delta -= Math.PI * 2;
+                if (delta < -Math.PI) delta += Math.PI * 2;
+                this._value = Utils.normalizeAngle(this._value + delta * PAD_FINE_DRAG_SCALE);
+                this._callOnChange();
+                this.updateDisplay();
+            }
+            // Near the center the pointer angle is noisy: re-anchor without turning
+            this._lastPointerAngle = angle;
+            this._fineAngleUsable = usable;
+            return;
+        }
+        this._fineDrag = false;
+        this._fineAngleUsable = false;
+        this._setFromPointer(e);
+    }
+
+    /**
+     * Pointer position in dial coordinates: angle (0 = +X, CCW) and distance from the center.
+     * @param {number} clientX
+     * @param {number} clientY
+     * @returns {{ angle: number, radius: number }}
+     */
+    _pointerPolar(clientX, clientY) {
         const rect = this.$canvas.getBoundingClientRect();
-        const { x: clientX, y: clientY } = Utils.getPointerClient(e);
         const cx = rect.left + rect.width * 0.5;
         const cy = rect.top + rect.height * 0.5;
         const dx = clientX - cx;
         const dy = clientY - cy;
         // Math convention: 0 = +X, CCW. Screen Y grows down → flip.
-        this._value = Utils.normalizeAngle(Math.atan2(-dy, dx));
+        return { angle: Math.atan2(-dy, dx), radius: Math.hypot(dx, dy) };
+    }
+
+    /**
+     * Radius below which the pointer angle is too noisy to turn the dial (20% of the pad).
+     * @returns {number}
+     */
+    _fineMinRadius() {
+        const rect = this.$canvas.getBoundingClientRect();
+        return Math.max(8, Math.min(rect.width, rect.height) * 0.2);
+    }
+
+    _setFromPointer(e) {
+        const { x: clientX, y: clientY } = Utils.getPointerClient(e);
+        // Math convention: 0 = +X, CCW. Screen Y grows down → flip.
+        this._value = Utils.normalizeAngle(this._pointerPolar(clientX, clientY).angle);
         this._callOnChange();
         this.updateDisplay();
     }
@@ -3616,22 +4382,26 @@ class JoystickController extends Controller {
         this._initialValue = { x: normalized.x, y: normalized.y };
         this._value = { x: normalized.x, y: normalized.y };
         this._dragging = false;
+        this._fineDrag = false;
+        this._lastPointerX = 0;
+        this._lastPointerY = 0;
         this._resetTween = { value: 0 };
 
         this.$canvas = document.createElement('canvas');
         this.$canvas.classList.add('joystick-pad');
         this.$canvas.setAttribute('aria-label', name || 'Joystick');
-        this.$widget.appendChild(this.$canvas);
+        this._wrapCanvasWithReset(this.$canvas);
         this._ctx = this.$canvas.getContext('2d');
 
         this._onPointerMove = (e) => {
             if (!this._dragging) return;
             e.preventDefault();
-            this._setFromPointer(e);
+            this._dragTo(e);
         };
         this._onPointerUp = () => {
             if (!this._dragging) return;
             this._dragging = false;
+            this._fineDrag = false;
             document.removeEventListener('mousemove', this._onPointerMove);
             document.removeEventListener('touchmove', this._onPointerMove);
             document.removeEventListener('mouseup', this._onPointerUp);
@@ -3644,7 +4414,14 @@ class JoystickController extends Controller {
             e.stopPropagation();
             SimpleTweener.remove(this._resetTween);
             this._dragging = true;
-            this._setFromPointer(e);
+            const { x, y } = Utils.getPointerClient(e);
+            this._lastPointerX = x;
+            this._lastPointerY = y;
+            this._fineDrag = !!e.shiftKey;
+            // Shift+drag is relative: keep the stick where it is instead of snapping to the pointer
+            if (!this._fineDrag) {
+                this._setFromPointer(e);
+            }
             document.addEventListener('mousemove', this._onPointerMove);
             document.addEventListener('touchmove', this._onPointerMove, { passive: false });
             document.addEventListener('mouseup', this._onPointerUp);
@@ -3662,6 +4439,31 @@ class JoystickController extends Controller {
         return !!(root && root._theme === 'light');
     }
 
+    /**
+     * Pointer move while dragging: absolute tracking, or relative Shift+drag (10× slower).
+     * @param {MouseEvent|TouchEvent} e
+     */
+    _dragTo(e) {
+        const { x, y } = Utils.getPointerClient(e);
+        if (e.shiftKey) {
+            if (!this._fineDrag) {
+                // Entering fine mode mid-drag: continue from the current stick position
+                this._fineDrag = true;
+                this._lastPointerX = x;
+                this._lastPointerY = y;
+                return;
+            }
+            this._setFromPointerDelta(x - this._lastPointerX, y - this._lastPointerY);
+            this._lastPointerX = x;
+            this._lastPointerY = y;
+            return;
+        }
+        this._fineDrag = false;
+        this._lastPointerX = x;
+        this._lastPointerY = y;
+        this._setFromPointer(e);
+    }
+
     _setFromPointer(e) {
         const rect = this.$canvas.getBoundingClientRect();
         const { x: clientX, y: clientY } = Utils.getPointerClient(e);
@@ -3672,6 +4474,23 @@ class JoystickController extends Controller {
         let nx = (clientX - cx) / ringR;
         let ny = -(clientY - cy) / ringR;
         this._value = Utils.normalizeJoystick({ x: nx, y: ny });
+        this._callOnChange();
+        this.updateDisplay();
+    }
+
+    /**
+     * Shift+drag: move the stick by the pointer delta scaled down by PAD_FINE_DRAG_SCALE.
+     * @param {number} dx
+     * @param {number} dy
+     */
+    _setFromPointerDelta(dx, dy) {
+        const rect = this.$canvas.getBoundingClientRect();
+        const handleR = Math.max(4, Math.min(rect.width, rect.height) * 0.055);
+        const ringR = Math.max(1, Math.min(rect.width, rect.height) * 0.5 - handleR - 2);
+        this._value = Utils.normalizeJoystick({
+            x: this._value.x + (dx / ringR) * PAD_FINE_DRAG_SCALE,
+            y: this._value.y - (dy / ringR) * PAD_FINE_DRAG_SCALE,
+        });
         this._callOnChange();
         this.updateDisplay();
     }
@@ -3807,6 +4626,9 @@ class BezierController extends Controller {
         this._initialValue = { ...normalized };
         this._value = { ...normalized };
         this._dragging = null; // 'p1' | 'p2' | null
+        this._fineDrag = false;
+        this._lastPointerX = 0;
+        this._lastPointerY = 0;
         this._resetTween = { value: 0 };
         this._preview = { t: 0 };
         this._previewRaf = null;
@@ -3814,17 +4636,18 @@ class BezierController extends Controller {
         this.$canvas = document.createElement('canvas');
         this.$canvas.classList.add('bezier-pad');
         this.$canvas.setAttribute('aria-label', name || 'Bezier');
-        this.$widget.appendChild(this.$canvas);
+        this._wrapCanvasWithReset(this.$canvas);
         this._ctx = this.$canvas.getContext('2d');
 
         this._onPointerMove = (e) => {
             if (!this._dragging) return;
             e.preventDefault();
-            this._setFromPointer(e);
+            this._dragTo(e);
         };
         this._onPointerUp = () => {
             if (!this._dragging) return;
             this._dragging = null;
+            this._fineDrag = false;
             document.removeEventListener('mousemove', this._onPointerMove);
             document.removeEventListener('touchmove', this._onPointerMove);
             document.removeEventListener('mouseup', this._onPointerUp);
@@ -3838,7 +4661,14 @@ class BezierController extends Controller {
             SimpleTweener.remove(this._resetTween);
             const hit = this._hitHandle(e);
             this._dragging = hit || this._nearestHandle(e);
-            this._setFromPointer(e);
+            const { x, y } = Utils.getPointerClient(e);
+            this._lastPointerX = x;
+            this._lastPointerY = y;
+            this._fineDrag = !!e.shiftKey;
+            // Shift+drag is relative: keep the handle where it is instead of snapping to the pointer
+            if (!this._fineDrag) {
+                this._setFromPointer(e);
+            }
             document.addEventListener('mousemove', this._onPointerMove);
             document.addEventListener('touchmove', this._onPointerMove, { passive: false });
             document.addEventListener('mouseup', this._onPointerUp);
@@ -3922,6 +4752,31 @@ class BezierController extends Controller {
         return d1 <= d2 ? 'p1' : 'p2';
     }
 
+    /**
+     * Pointer move while dragging: absolute tracking, or relative Shift+drag (10× slower).
+     * @param {MouseEvent|TouchEvent} e
+     */
+    _dragTo(e) {
+        const { x, y } = Utils.getPointerClient(e);
+        if (e.shiftKey) {
+            if (!this._fineDrag) {
+                // Entering fine mode mid-drag: continue from the current handle position
+                this._fineDrag = true;
+                this._lastPointerX = x;
+                this._lastPointerY = y;
+                return;
+            }
+            this._setFromPointerDelta(x - this._lastPointerX, y - this._lastPointerY);
+            this._lastPointerX = x;
+            this._lastPointerY = y;
+            return;
+        }
+        this._fineDrag = false;
+        this._lastPointerX = x;
+        this._lastPointerY = y;
+        this._setFromPointer(e);
+    }
+
     _setFromPointer(e) {
         if (!this._dragging) return;
         const rect = this.$canvas.getBoundingClientRect();
@@ -3935,6 +4790,30 @@ class BezierController extends Controller {
         } else {
             next.x2 = local.x;
             next.y2 = local.y;
+        }
+        this._value = Utils.normalizeBezier(next);
+        this._callOnChange();
+        this.updateDisplay();
+    }
+
+    /**
+     * Shift+drag: move the dragged handle by the pointer delta scaled down by PAD_FINE_DRAG_SCALE.
+     * @param {number} dx
+     * @param {number} dy
+     */
+    _setFromPointerDelta(dx, dy) {
+        if (!this._dragging) return;
+        const rect = this.$canvas.getBoundingClientRect();
+        const m = this._padMetrics(rect.width, rect.height);
+        const dxU = (dx / Math.max(1, m.w)) * PAD_FINE_DRAG_SCALE;
+        const dyU = -(dy / Math.max(1, m.h)) * PAD_FINE_DRAG_SCALE;
+        const next = { ...this._value };
+        if (this._dragging === 'p1') {
+            next.x1 += dxU;
+            next.y1 += dyU;
+        } else {
+            next.x2 += dxU;
+            next.y2 += dyU;
         }
         this._value = Utils.normalizeBezier(next);
         this._callOnChange();
@@ -4650,6 +5529,23 @@ class Folder {
         });
         this.$title.appendChild(this.$copyBtn);
 
+        // Reset folder controllers (hover-revealed)
+        this.$resetBtn = document.createElement('button');
+        this.$resetBtn.type = 'button';
+        this.$resetBtn.classList.add('folder-copy', 'folder-reset');
+        this.$resetBtn.tabIndex = -1;
+        this.$resetBtn.title = 'Reset folder';
+        this.$resetBtn.setAttribute('aria-label', 'Reset folder');
+        this.$resetBtn.innerHTML = ICON_RESET;
+        this.$resetBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            this.reset();
+            flashResetButton(this.$resetBtn);
+        });
+        this.$title.appendChild(this.$resetBtn);
+
         this.$title.addEventListener('click', (e) => {
             // Don't toggle if we were scrolling
             // Find root DHGui instance
@@ -4803,22 +5699,7 @@ class Folder {
      * @returns {boolean}
      */
     _copyDataFallback(text) {
-        try {
-            const host = this.root?.shadowRoot || document.body;
-            const ta = document.createElement('textarea');
-            ta.value = text;
-            ta.setAttribute('readonly', '');
-            ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;border:0;padding:0;margin:0;';
-            host.appendChild(ta);
-            ta.focus();
-            ta.select();
-            ta.setSelectionRange(0, text.length);
-            const ok = document.execCommand('copy');
-            host.removeChild(ta);
-            return !!ok;
-        } catch {
-            return false;
-        }
+        return Utils.copyTextSync(this.root?.shadowRoot || document.body, text);
     }
 
     /**
@@ -5001,6 +5882,32 @@ class Folder {
     }
 
     /**
+     * Scrolls the panel so this folder (its title and freshly opened content) fits into
+     * the visible part of the scroll area. Does nothing when it already fits.
+     */
+    _scrollIntoView() {
+        const root = this.root;
+        const scroller = root && root.$children;
+        if (!scroller || !this.$el) return;
+        if (!scroller.clientHeight) return;
+        const view = scroller.getBoundingClientRect();
+        const el = this.$el.getBoundingClientRect();
+        if (el.height <= 0) return;
+        let delta = 0;
+        if (el.bottom > view.bottom) {
+            // Fits the viewport: align the bottom edge; taller than the viewport: align the top
+            delta = el.height <= view.height ? el.bottom - view.bottom : el.top - view.top;
+        } else if (el.top < view.top) {
+            delta = el.top - view.top;
+        }
+        if (Math.abs(delta) < 1) return;
+        const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        const top = Math.max(0, Math.min(maxScroll, scroller.scrollTop + delta));
+        if (Math.abs(top - scroller.scrollTop) < 1) return;
+        scroller.scrollTo({ top, behavior: 'smooth' });
+    }
+
+    /**
      * Toggles folder expand/collapse
      */
     toggle() {
@@ -5010,7 +5917,10 @@ class Folder {
             Effects.slideUp(this.$children);
         } else {
             this.$el.classList.remove('_closed');
-            Effects.slideDown(this.$children, () => this._onChildrenShown());
+            Effects.slideDown(this.$children, () => {
+                this._onChildrenShown();
+                this._scrollIntoView();
+            });
             requestAnimationFrame(() => this._onChildrenShown());
         }
     }
@@ -5023,7 +5933,10 @@ class Folder {
         if (this._closed) {
             this._closed = false;
             this.$el.classList.remove('_closed');
-            Effects.slideDown(this.$children, () => this._onChildrenShown());
+            Effects.slideDown(this.$children, () => {
+                this._onChildrenShown();
+                this._scrollIntoView();
+            });
             requestAnimationFrame(() => this._onChildrenShown());
         }
         return this;
@@ -5051,6 +5964,8 @@ class Folder {
             this._closed = false;
             this.$el.classList.remove('_closed');
             this.$children.style.display = '';
+            this._onChildrenShown();
+            this._scrollIntoView();
             requestAnimationFrame(() => this._onChildrenShown());
         }
         return this;
@@ -5360,6 +6275,9 @@ class DHGui {
      * @param {number} [options.width=280] - Initial panel width in pixels
      * @param {boolean} [options.searchEnabled=true] - Show search icon in the title bar
      * @param {number} [options.searchZIndex=2147483000] - z-index of the search overlay host
+     * @param {boolean} [options.allowLocalSave=true] - Show the save icon in the title bar (copies all panel data to the clipboard)
+     * @param {boolean} [options.autoSaveToLocalStorage=false] - Save changes to localStorage automatically and restore them at start
+     * @param {string} [options.localStorageKey='DHGuiStorage'] - localStorage key for auto-save and saveLocal()/loadLocal()
      * @param {'toggle'|'dark'|'light'} [options.theme='toggle'] - Theme mode: toggle button, or fixed dark/light
      */
     constructor(title = 'DHGui', container = document.body, options = {}) {
@@ -5371,6 +6289,18 @@ class DHGui {
         this._width = options.width !== undefined ? options.width : 280;
         this._searchEnabled = options.searchEnabled !== false;
         this._searchZIndex = options.searchZIndex !== undefined ? options.searchZIndex : 2147483000;
+        this._allowLocalSave = options.allowLocalSave !== false;
+        this._autoSaveToLocalStorage = options.autoSaveToLocalStorage === true;
+        this._localStorageKey =
+            typeof options.localStorageKey === 'string' && options.localStorageKey.trim()
+                ? options.localStorageKey
+                : DEFAULT_LOCAL_STORAGE_KEY;
+        this._localSaveTimer = null;
+        this._localApplying = false;
+        this._localData = null;
+        if (this._autoSaveToLocalStorage) {
+            this._localData = this._readStoredLocal();
+        }
         this._search = null;
         this._hidden = false;
         this._closed = true; // Panel starts collapsed
@@ -5415,6 +6345,9 @@ class DHGui {
         if (this._themeToggleEnabled) {
             this.$title.classList.add('_has-theme');
         }
+        if (this._allowLocalSave) {
+            this.$title.classList.add('_has-save');
+        }
 
         // Create triangle icon
         this.$triangle = document.createElement('button');
@@ -5430,6 +6363,39 @@ class DHGui {
         titleTextSpan.textContent = title;
         titleTextSpan.classList.add('title-text');
         this.$title.appendChild(titleTextSpan);
+
+        // Optional copy button: copies all panel data to the clipboard (same icon as folder copy)
+        if (this._allowLocalSave) {
+            this.$localSave = document.createElement('button');
+            this.$localSave.type = 'button';
+            this.$localSave.classList.add('title-icon', 'local-save');
+            this.$localSave.tabIndex = -1;
+            this.$localSave.title = 'Copy all data';
+            this.$localSave.setAttribute('aria-label', 'Copy all data');
+            this.$localSave.innerHTML = ICON_FOLDER_COPY;
+            this.$localSave.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.copyData();
+            });
+            this.$title.appendChild(this.$localSave);
+        } else {
+            this.$localSave = null;
+        }
+
+        // Panel reset button: restores every controller to its initial value
+        this.$panelReset = document.createElement('button');
+        this.$panelReset.type = 'button';
+        this.$panelReset.classList.add('title-icon', 'panel-reset');
+        this.$panelReset.tabIndex = -1;
+        this.$panelReset.title = 'Reset panel';
+        this.$panelReset.setAttribute('aria-label', 'Reset panel');
+        this.$panelReset.innerHTML = ICON_RESET;
+        this.$panelReset.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.reset();
+            flashResetButton(this.$panelReset);
+        });
+        this.$title.appendChild(this.$panelReset);
 
         // Optional search button
         if (this._searchEnabled) {
@@ -5721,6 +6687,8 @@ class DHGui {
             const path = typeof e.composedPath === 'function' ? e.composedPath() : [];
             const onSlider = path.some((n) => n?.classList?.contains?.('slider-track'));
             if (onSlider) return;
+            // Let the select menu scroll itself on touch.
+            if (path.some((n) => n?.classList?.contains?.('select-menu'))) return;
             // Always prevent page scroll when the finger is on the panel.
             e.preventDefault();
         };
@@ -5767,6 +6735,7 @@ class DHGui {
                 --accent-color-50: rgba(44, 201, 255, 0.5);
                 --accent-color-30: rgba(44, 201, 255, 0.3);
                 --accent-color-20: rgba(44, 201, 255, 0.2);
+                color: #1a1a1a;
             }
 
             :host {
@@ -5779,6 +6748,13 @@ class DHGui {
                 overflow: visible;
                 touch-action: none;
                 -webkit-tap-highlight-color: transparent;
+                /* Typography starts here: inherited page values (rem-sized line-height, etc.) must not reach the panel */
+                font-size: 16px;
+                line-height: 1.4;
+                letter-spacing: normal;
+                box-sizing: border-box;
+                color: #ebebeb;
+                -webkit-font-smoothing: antialiased;
             }
 
             /* Ease position - smooth transition for top/right when visible */
@@ -5872,12 +6848,12 @@ class DHGui {
             }
 
             /* Black text selection */
-            .dh-gui ::selection {
+            :host ::selection {
                 background-color: #000000;
                 color: #ebebeb;
             }
 
-            .dh-gui ::-moz-selection {
+            :host ::-moz-selection {
                 background-color: #000000;
                 color: #ebebeb;
             }
@@ -5887,6 +6863,7 @@ class DHGui {
                 background-color: rgba(17, 17, 17, 1);
                 cursor: grab;
                 font-weight: 600;
+                line-height: 1.4;
                 position: relative;
                 -webkit-tap-highlight-color: transparent;
                 display: flex;
@@ -5906,16 +6883,24 @@ class DHGui {
                 min-width: 0;
                 text-align: center;
                 padding-left: 28px;
-                padding-right: 8px;
-            }
-
-            .title._has-theme .title-text,
-            .title._has-search .title-text {
+                /* Right side always reserves room for the panel reset button */
                 padding-right: 28px;
             }
 
-            .title._has-search._has-theme .title-text {
+            .title._has-theme .title-text,
+            .title._has-search .title-text,
+            .title._has-save .title-text {
                 padding-right: 52px;
+            }
+
+            .title._has-search._has-theme .title-text,
+            .title._has-save._has-search .title-text,
+            .title._has-save._has-theme .title-text {
+                padding-right: 76px;
+            }
+
+            .title._has-save._has-search._has-theme .title-text {
+                padding-right: 100px;
             }
 
             .title-icon {
@@ -5963,6 +6948,67 @@ class DHGui {
 
             .title._has-theme .search-toggle {
                 right: 32px;
+            }
+
+            /* Copy sits left of the reset / search / theme icon group */
+            .local-save {
+                right: 32px;
+            }
+
+            .title._has-search .local-save,
+            .title._has-theme .local-save {
+                right: 56px;
+            }
+
+            .title._has-search._has-theme .local-save {
+                right: 80px;
+            }
+
+            /* Reset sits right after the search button */
+            .panel-reset {
+                right: 8px;
+            }
+
+            .title._has-search .panel-reset,
+            .title._has-theme .panel-reset {
+                right: 32px;
+            }
+
+            .title._has-search._has-theme .panel-reset {
+                right: 56px;
+            }
+
+            .panel-reset svg {
+                width: 14px;
+                height: 14px;
+            }
+
+            /* Brief accent flash after the panel data was copied */
+            .local-save._copied,
+            :host(._theme-light) .local-save._copied {
+                color: var(--accent-color);
+            }
+
+            /* Reset feedback: accent flash + spinning circular arrow */
+            @keyframes dhgui-reset-spin {
+                from { transform: rotate(0deg); }
+                to { transform: rotate(360deg); }
+            }
+
+            ._resetting svg {
+                animation: dhgui-reset-spin 0.55s cubic-bezier(0.4, 0, 0.2, 1);
+            }
+
+            .panel-reset._resetting,
+            :host(._theme-light) .panel-reset._resetting,
+            .pad-reset._resetting,
+            :host(._theme-light) .pad-reset._resetting,
+            .folder-reset._resetting {
+                color: var(--accent-color);
+            }
+
+            .folder-reset._resetting {
+                opacity: 1;
             }
 
             .title:active {
@@ -6070,6 +7116,7 @@ class DHGui {
                 min-width: 100px;
                 padding-right: 8px;
                 font-size: 12px;
+                line-height: 1.4;
                 display: flex;
                 align-items: center;
                 white-space: nowrap;
@@ -6136,6 +7183,7 @@ class DHGui {
                 corner-shape: squircle;
                 color: #ebebeb;
                 font-size: 11px;
+                line-height: 1.4;
                 font-family: inherit;
                 outline: none;
                 transition: background-color 0.35s ease-out, border-color 0.35s ease-out, color 0.35s ease-out;
@@ -6196,6 +7244,7 @@ class DHGui {
                 corner-shape: squircle;
                 color: #ebebeb;
                 font-size: 11px;
+                line-height: 1.4;
                 font-family: inherit;
                 cursor: pointer;
                 outline: none;
@@ -6359,6 +7408,54 @@ class DHGui {
                 cursor: grabbing;
             }
 
+            /* Canvas pads: wrapper + small reset button in the top-right corner */
+            .pad-wrap {
+                position: relative;
+                width: 100%;
+                max-width: 200px;
+            }
+
+            .pad-wrap > canvas {
+                width: 100%;
+                display: block;
+            }
+
+            .pad-reset {
+                position: absolute;
+                top: 3px;
+                right: 3px;
+                width: 16px;
+                height: 16px;
+                margin: 0;
+                padding: 0;
+                border: none;
+                border-radius: 4px;
+                background-color: rgba(0, 0, 0, 0.3);
+                color: rgba(255, 255, 255, 0.55);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                cursor: pointer;
+                -webkit-tap-highlight-color: transparent;
+                transition: color 0.2s ease, background-color 0.2s ease;
+            }
+
+            .pad-reset svg {
+                width: 10px;
+                height: 10px;
+                display: block;
+                pointer-events: none;
+            }
+
+            .pad-reset:hover {
+                color: rgba(255, 255, 255, 0.95);
+                background-color: rgba(0, 0, 0, 0.5);
+            }
+
+            .pad-reset:active {
+                color: #fff;
+            }
+
             .gradient-bar {
                 width: 100%;
                 max-width: none;
@@ -6432,9 +7529,32 @@ class DHGui {
                 background-color: rgba(0, 0, 0, 0.04);
             }
 
-            .controller._select select {
+            :host(._theme-light) .pad-reset {
+                background-color: rgba(255, 255, 255, 0.6);
+                color: rgba(0, 0, 0, 0.45);
+            }
+
+            :host(._theme-light) .pad-reset:hover {
+                color: rgba(0, 0, 0, 0.85);
+                background-color: rgba(255, 255, 255, 0.85);
+            }
+
+            .controller._select .controller-widget {
+                position: relative;
+                min-width: 0;
+            }
+
+            /* Trigger (visible part of the custom select) */
+            .select {
+                position: relative;
+                display: flex;
+                align-items: center;
+                gap: 6px;
                 width: 100%;
-                padding: 4px 6px;
+                min-width: 0;
+                height: 20px;
+                padding: 0 6px;
+                line-height: 1.4;
                 background-color: rgba(66, 66, 66, 0.8);
                 border: 1px solid rgba(255, 255, 255, 0.1);
                 border-radius: 6px;
@@ -6442,13 +7562,176 @@ class DHGui {
                 color: #ebebeb;
                 font-size: 11px;
                 font-family: inherit;
-                outline: none;
                 cursor: pointer;
+                box-sizing: border-box;
+                outline: none;
                 transition: background-color 0.35s ease-out, border-color 0.35s ease-out, color 0.35s ease-out;
             }
 
-            .controller._select select:focus {
+            .select:hover {
                 background-color: rgba(79, 79, 79, 0.8);
+            }
+
+            .select._open {
+                background-color: rgba(89, 89, 89, 0.8);
+                border-color: rgba(255, 255, 255, 0.2);
+            }
+
+            .select-value {
+                flex: 1 1 auto;
+                min-width: 0;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+
+            .select-arrow {
+                flex: 0 0 auto;
+                display: flex;
+                align-items: center;
+                color: rgba(255, 255, 255, 0.45);
+                transition: transform 0.15s ease-out, color 0.2s ease;
+                pointer-events: none;
+            }
+
+            .select-arrow svg {
+                display: block;
+            }
+
+            .select._open .select-arrow {
+                transform: rotate(180deg);
+            }
+
+            /* Transparent native select on top: mobile keeps the OS picker */
+            .select-native {
+                position: absolute;
+                inset: 0;
+                width: 100%;
+                height: 100%;
+                opacity: 0;
+                border: 0;
+                padding: 0;
+                margin: 0;
+                background: transparent;
+                color: transparent;
+                font-size: 11px;
+                font-family: inherit;
+                cursor: pointer;
+                appearance: none;
+                -webkit-appearance: none;
+                outline: none;
+                pointer-events: auto;
+            }
+
+            /* Dropdown list — appended to the panel host, so it escapes .wrapper overflow */
+            .select-menu {
+                position: fixed;
+                z-index: 10001;
+                min-width: 80px;
+                max-height: 260px;
+                overflow-y: auto;
+                overscroll-behavior: contain;
+                -webkit-overflow-scrolling: touch;
+                scrollbar-width: none;
+                -ms-overflow-style: none;
+                padding: 4px;
+                background-color: rgba(31, 31, 31, 0.92);
+                backdrop-filter: blur(10px);
+                -webkit-backdrop-filter: blur(10px);
+                border: 1px solid rgba(255, 255, 255, 0.1);
+                border-radius: 10px;
+                corner-shape: squircle;
+                box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+                color: #ebebeb;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+                font-size: 11px;
+                line-height: 1.4;
+                text-align: left;
+                box-sizing: border-box;
+                touch-action: auto;
+                transform-origin: top center;
+                animation: dhgui-select-in 0.14s ease-out;
+                transition: opacity 0.13s ease-in;
+            }
+
+            .select-menu._closing {
+                opacity: 0;
+                animation: none;
+            }
+
+            @media (prefers-reduced-motion: reduce) {
+                .select-menu {
+                    animation: none;
+                    transition: none;
+                }
+            }
+
+            .select-menu::-webkit-scrollbar {
+                display: none;
+                width: 0;
+                height: 0;
+            }
+
+            @keyframes dhgui-select-in {
+                from {
+                    opacity: 0;
+                    transform: translateY(-4px);
+                }
+                to {
+                    opacity: 1;
+                    transform: translateY(0);
+                }
+            }
+
+            .select-option {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                padding: 4px 6px;
+                line-height: 1.4;
+                border-radius: 6px;
+                corner-shape: squircle;
+                cursor: pointer;
+                white-space: nowrap;
+                color: #ebebeb;
+                transition: background-color 0.12s ease, color 0.12s ease;
+            }
+
+            .select-option._active {
+                background-color: rgba(255, 255, 255, 0.08);
+            }
+
+            .select-option._selected {
+                color: var(--accent-color);
+                font-weight: 600;
+            }
+
+            .select-option-label {
+                flex: 1 1 auto;
+                min-width: 0;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+
+            .select-option-check {
+                flex: 0 0 auto;
+                display: flex;
+                align-items: center;
+                color: var(--accent-color);
+                opacity: 0;
+                transition: opacity 0.12s ease;
+            }
+
+            .select-option-check svg {
+                display: block;
+            }
+
+            .select-option._selected .select-option-check {
+                opacity: 1;
+            }
+
+            .controller._locked .select {
+                cursor: default;
             }
 
             .controller._checkbox input[type="checkbox"] {
@@ -6518,6 +7801,7 @@ class DHGui {
                 transform: translateY(-50%);
                 color: #ebebeb;
                 font-size: 11px;
+                line-height: 1.4;
                 pointer-events: none;
                 z-index: 1;
                 transition: color 0.35s ease-out;
@@ -6624,6 +7908,7 @@ class DHGui {
                 padding-left: 28px;
                 cursor: pointer;
                 font-weight: 500;
+                line-height: 1.4;
                 position: relative;
                 -webkit-tap-highlight-color: transparent;
                 display: flex;
@@ -6663,6 +7948,11 @@ class DHGui {
                 display: block;
                 pointer-events: none;
                 flex-shrink: 0;
+            }
+
+            .folder-reset svg {
+                width: 12px;
+                height: 12px;
             }
 
             .folder-title:hover .folder-copy,
@@ -6873,15 +8163,38 @@ class DHGui {
                 transition: color 0.35s ease-out;
             }
 
-            :host(._theme-light) .controller._select select {
+            :host(._theme-light) .select {
                 background-color: rgba(255, 255, 255, 0.9);
                 border: 1px solid rgba(0, 0, 0, 0.3);
                 color: #1a1a1a;
                 transition: background-color 0.35s ease-out, border-color 0.35s ease-out, color 0.35s ease-out;
             }
 
-            :host(._theme-light) .controller._select select:focus {
-                background-color: rgba(255, 255, 255, 1);
+            :host(._theme-light) .select:hover {
+                background-color: rgba(240, 240, 240, 0.9);
+            }
+
+            :host(._theme-light) .select._open {
+                background-color: rgba(230, 230, 230, 0.9);
+            }
+
+            :host(._theme-light) .select-arrow {
+                color: rgba(0, 0, 0, 0.4);
+            }
+
+            :host(._theme-light) .select-menu {
+                background-color: rgba(245, 245, 245, 0.94);
+                border: 1px solid rgba(0, 0, 0, 0.1);
+                box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+                color: #1a1a1a;
+            }
+
+            :host(._theme-light) .select-option {
+                color: #1a1a1a;
+            }
+
+            :host(._theme-light) .select-option._active {
+                background-color: rgba(0, 0, 0, 0.06);
             }
 
             :host(._theme-light) .controller._color .color-display {
@@ -6986,16 +8299,23 @@ class DHGui {
 
             :host(._compact) .title-text {
                 padding-left: 24px;
-                padding-right: 6px;
-            }
-
-            :host(._compact) .title._has-theme .title-text,
-            :host(._compact) .title._has-search .title-text {
                 padding-right: 24px;
             }
 
-            :host(._compact) .title._has-search._has-theme .title-text {
+            :host(._compact) .title._has-theme .title-text,
+            :host(._compact) .title._has-search .title-text,
+            :host(._compact) .title._has-save .title-text {
                 padding-right: 46px;
+            }
+
+            :host(._compact) .title._has-search._has-theme .title-text,
+            :host(._compact) .title._has-save._has-search .title-text,
+            :host(._compact) .title._has-save._has-theme .title-text {
+                padding-right: 68px;
+            }
+
+            :host(._compact) .title._has-save._has-search._has-theme .title-text {
+                padding-right: 90px;
             }
 
             :host(._compact) .triangle {
@@ -7030,6 +8350,32 @@ class DHGui {
 
             :host(._compact) .title._has-theme .search-toggle {
                 right: 28px;
+            }
+
+            :host(._compact) .local-save {
+                right: 28px;
+            }
+
+            :host(._compact) .title._has-search .local-save,
+            :host(._compact) .title._has-theme .local-save {
+                right: 50px;
+            }
+
+            :host(._compact) .title._has-search._has-theme .local-save {
+                right: 72px;
+            }
+
+            :host(._compact) .panel-reset {
+                right: 6px;
+            }
+
+            :host(._compact) .title._has-search .panel-reset,
+            :host(._compact) .title._has-theme .panel-reset {
+                right: 28px;
+            }
+
+            :host(._compact) .title._has-search._has-theme .panel-reset {
+                right: 50px;
             }
 
             :host(._compact) .scroll-mask {
@@ -7074,9 +8420,26 @@ class DHGui {
                 border-radius: 4px;
             }
 
-            :host(._compact) .controller._select select {
-                padding: 3px 5px;
+            :host(._compact) .select {
+                height: 16px;
+                padding: 0 5px;
                 font-size: 10px;
+                border-radius: 4px;
+            }
+
+            :host(._compact) .select-arrow svg {
+                width: 9px;
+                height: 9px;
+            }
+
+            :host(._compact) .select-menu {
+                font-size: 10px;
+                padding: 3px;
+                border-radius: 8px;
+            }
+
+            :host(._compact) .select-option {
+                padding: 3px 5px;
                 border-radius: 4px;
             }
 
@@ -7102,6 +8465,19 @@ class DHGui {
             :host(._compact) .controller._bezier .controller-widget,
             :host(._compact) .controller._gradient .controller-widget {
                 min-height: 0;
+            }
+
+            :host(._compact) .pad-reset {
+                top: 2px;
+                right: 2px;
+                width: 14px;
+                height: 14px;
+                border-radius: 3px;
+            }
+
+            :host(._compact) .pad-reset svg {
+                width: 9px;
+                height: 9px;
             }
 
             :host(._compact) .controller._range .controller-widget {
@@ -7165,6 +8541,11 @@ class DHGui {
             :host(._compact) .folder-copy svg {
                 width: 12px;
                 height: 12px;
+            }
+
+            :host(._compact) .folder-reset svg {
+                width: 11px;
+                height: 11px;
             }
 
             /* Touch devices without hover: keep copy affordance visible */
@@ -7281,13 +8662,15 @@ class DHGui {
             if (e.target !== this.$title && !this.$title.contains(e.target)) {
                 return;
             }
-            // Don't start panel drag from title icon buttons
-            if (
-                (this.$themeToggle && (e.target === this.$themeToggle || this.$themeToggle.contains(e.target))) ||
-                (this.$searchToggle && (e.target === this.$searchToggle || this.$searchToggle.contains(e.target)))
-            ) {
-                return;
-            }
+    // Don't start panel drag from title icon buttons
+    if (
+        (this.$themeToggle && (e.target === this.$themeToggle || this.$themeToggle.contains(e.target))) ||
+        (this.$searchToggle && (e.target === this.$searchToggle || this.$searchToggle.contains(e.target))) ||
+        (this.$localSave && (e.target === this.$localSave || this.$localSave.contains(e.target))) ||
+        (this.$panelReset && (e.target === this.$panelReset || this.$panelReset.contains(e.target)))
+    ) {
+        return;
+    }
 
             isPotentialDrag = true;
             isDragging = false;
@@ -7639,6 +9022,11 @@ class DHGui {
 
             // Don't start scroll on slider track (it has its own drag handler)
             if (target.closest?.('.slider-track')) {
+                return;
+            }
+
+            // Don't start scroll on the select trigger (it opens a menu)
+            if (target.closest?.('.select')) {
                 return;
             }
 
@@ -8133,6 +9521,11 @@ class DHGui {
      * Clears all controllers and folders before removal
      */
     destroy() {
+        if (this._localSaveTimer) {
+            clearTimeout(this._localSaveTimer);
+            this._localSaveTimer = null;
+        }
+
         // Remove window resize listener
         if (this._handleWindowResize) {
             window.removeEventListener('resize', this._handleWindowResize);
@@ -8190,14 +9583,160 @@ class DHGui {
     }
 
     /**
+     * Snapshot of the whole panel as one data object (the same shape as a folder's
+     * getDataObject()): controller values plus nested folders.
+     * @returns {object}
+     */
+    getDataObject() {
+        return this._collectControllerData();
+    }
+
+    /**
+     * @returns {object}
+     */
+    _collectControllerData() {
+        const obj = {};
+        this.controllers.forEach((controller) => {
+            if (
+                controller._type === 'button' ||
+                controller._type === 'canvas' ||
+                controller._type === 'text' ||
+                controller._type === 'image'
+            ) {
+                return;
+            }
+            if (controller._name == null || controller._name === '') return;
+            obj[controller._name] = controller._value;
+        });
+        this.folders.forEach((folder) => {
+            obj[folder._name] = folder.getDataObject();
+        });
+        return obj;
+    }
+
+    /**
+     * Copies all panel data to the clipboard as a JS object literal, the same way a
+     * folder's copy button does for its own subtree.
+     * @returns {boolean}
+     */
+    copyData() {
+        let text = '{}';
+        try {
+            text = Utils.formatJsDataValue(this.getDataObject());
+        } catch {
+            return false;
+        }
+        const btn = this.$localSave;
+        const label = btn ? btn.title : '';
+        const done = () => {
+            if (!btn) return;
+            btn.classList.add('_copied');
+            btn.title = 'Copied!';
+            window.setTimeout(() => {
+                btn.classList.remove('_copied');
+                btn.title = label;
+            }, 900);
+        };
+
+        // Sync copy while the click is still a user gesture (see Utils.copyTextSync).
+        const syncOk = Utils.copyTextSync(this.shadowRoot || document.body, text);
+        if (syncOk) {
+            done();
+            return true;
+        }
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(text).then(done).catch(() => {});
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * @returns {Object|null} - Parsed panel state stored under the panel key
+     */
+    _readStoredLocal() {
+        try {
+            const raw = localStorage.getItem(this._localStorageKey);
+            if (!raw) return null;
+            const data = JSON.parse(raw);
+            return data && typeof data === 'object' ? data : null;
+        } catch (e) {
+            console.error('Failed to read from localStorage:', e);
+            return null;
+        }
+    }
+
+    /**
+     * Applies a stored value to a freshly created controller (start-up restore).
+     * Deferred to a microtask so the controller is fully built and bound.
+     * @param {Controller} controller
+     */
+    _registerLocalController(controller) {
+        if (!this._autoSaveToLocalStorage || !this._localData) return;
+        if (controller._type === 'canvas' || controller._type === 'button') return;
+        queueMicrotask(() => {
+            if (!this._autoSaveToLocalStorage) return;
+            const stored = this._storedValueForController(controller);
+            if (stored === undefined) return;
+            // Image values may be DOM elements — only string sources round-trip as JSON
+            if (controller._type === 'image' && typeof stored !== 'string') return;
+            this._localApplying = true;
+            try {
+                controller.value(stored);
+            } finally {
+                this._localApplying = false;
+            }
+        });
+    }
+
+    /**
+     * @param {Controller} controller
+     * @returns {*} - Stored value for the controller path, or undefined
+     */
+    _storedValueForController(controller) {
+        const data = this._localData;
+        if (!data) return undefined;
+        const chain = [];
+        let parent = controller.parent;
+        while (parent && parent !== this) {
+            chain.unshift(parent._name);
+            parent = parent.parent;
+        }
+        let node = data;
+        for (const name of chain) {
+            node = node.folders ? node.folders[name] : undefined;
+            if (!node) return undefined;
+        }
+        if (!node.controllers) return undefined;
+        return Object.prototype.hasOwnProperty.call(node.controllers, controller._name)
+            ? node.controllers[controller._name]
+            : undefined;
+    }
+
+    /**
+     * Debounced auto-save after a controller value changed (only with autoSaveToLocalStorage).
+     */
+    _scheduleLocalSave() {
+        if (!this._autoSaveToLocalStorage || this._localApplying) return;
+        clearTimeout(this._localSaveTimer);
+        this._localSaveTimer = setTimeout(() => {
+            this._localSaveTimer = null;
+            this.saveLocal();
+        }, LOCAL_SAVE_DEBOUNCE_MS);
+    }
+
+    /**
      * Saves panel state to localStorage
-     * @param {string} storageKey - Key to use in localStorage (default: 'DHGuiStorage')
+     * @param {string} [storageKey] - Key to use in localStorage (default: options.localStorageKey or 'DHGuiStorage')
      * @returns {boolean} - True if save was successful, false otherwise
      */
-    saveLocal(storageKey = 'DHGuiStorage') {
+    saveLocal(storageKey = this._localStorageKey) {
         try {
-            const json = this.exportJSON();
-            localStorage.setItem(storageKey, JSON.stringify(json));
+            const json = JSON.stringify(this.exportJSON());
+            localStorage.setItem(storageKey, json);
+            if (storageKey === this._localStorageKey) {
+                this._localData = JSON.parse(json);
+            }
             return true;
         } catch (e) {
             console.error('Failed to save to localStorage:', e);
@@ -8207,15 +9746,23 @@ class DHGui {
 
     /**
      * Loads panel state from localStorage
-     * @param {string} storageKey - Key to use in localStorage (default: 'DHGuiStorage')
+     * @param {string} [storageKey] - Key to use in localStorage (default: options.localStorageKey or 'DHGuiStorage')
      * @returns {boolean} - True if load was successful, false otherwise
      */
-    loadLocal(storageKey = 'DHGuiStorage') {
+    loadLocal(storageKey = this._localStorageKey) {
         try {
             const data = localStorage.getItem(storageKey);
             if (data) {
                 const json = JSON.parse(data);
-                this.loadJSON(json);
+                this._localApplying = true;
+                try {
+                    this.loadJSON(json);
+                } finally {
+                    this._localApplying = false;
+                }
+                if (storageKey === this._localStorageKey) {
+                    this._localData = json;
+                }
                 return true;
             }
             return false;

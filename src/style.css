@@ -50,6 +50,17 @@ body {
   background: var(--bg);
 }
 
+/* Load reveal: page stays invisible while html._loading is set, then fades in */
+body {
+  opacity: 1;
+  transition: opacity 0.25s ease;
+}
+
+html._loading body {
+  opacity: 0;
+  pointer-events: none;
+}
+
 h1,
 h2,
 h3 {

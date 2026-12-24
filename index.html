@@ -1,9 +1,16 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="_loading">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DHGui — Debug GUI panel</title>
+    <style>
+      /* Keep the page hidden from the first paint until CSS + JS are ready */
+      html._loading body {
+        opacity: 0;
+        pointer-events: none;
+      }
+    </style>
     <meta name="title" content="DHGui — Debug GUI panel" />
     <meta name="description" content="DHGui is a modern, dependency-free GUI panel for debugging and tuning parameters in the browser." />
     <meta name="robots" content="index, follow" />
@@ -78,7 +85,7 @@
   <body>
     <div class="layout">
       <aside class="info">
-        <span class="badge">v1.13</span>
+        <span class="badge">v1.14</span>
         <h1>DHGui</h1>
         <p class="lead">
           A modern, dependency-free GUI panel for debugging and tuning parameters in the browser.
@@ -88,11 +95,14 @@
         <h2>Features</h2>
         <ul class="features">
           <li>Controllers: int, float, color, checkbox, select, button, text, image, canvas, pose2d, pose3d, angle, joystick, bezier, range, gradient</li>
-          <li><strong>Shift+drag</strong> for fine control on int/float sliders and pose3d (micro steps / slower rotation)</li>
-          <li>Nested folders with smooth expand/collapse animations</li>
+          <li><strong>Shift+drag</strong> for fine control on int/float sliders, pose3d (micro steps / slower rotation) and aim / heading / stick / ease pads (10× slower movement)</li>
+          <li>Canvas pads (aim, orientation, heading, stick, ease) have a small reset button in the top-right corner that restores the initial value; folder headers have a reset button (on hover) that resets every controller inside, and the panel header has a reset button for the whole panel</li>
+          <li>Nested folders with smooth expand/collapse animations; opening a folder near the bottom scrolls the panel so its content fits into view</li>
           <li>Spotlight search over controllers and folders — fuzzy match, Russian and English input in the active keyboard layout, path hints</li>
           <li>Auto-generate UI from objects via <code>import()</code> and <code>connect()</code></li>
           <li>Export / persist state with <code>exportJSON()</code>, <code>saveLocal()</code>, <code>loadLocal()</code></li>
+          <li>Copy button in the title bar (same icon as folder copy): copies all panel data to the clipboard as a JS object literal, like a folder's copy button</li>
+          <li>Optional auto-save to <code>localStorage</code> (<code>autoSaveToLocalStorage</code>, default <code>false</code>): changes are saved automatically and restored at start</li>
           <li>Draggable panel, resizable width, shake gesture to toggle folders</li>
           <li>Dark &amp; light themes (<code>theme: 'toggle' | 'dark' | 'light'</code>), style isolation via Shadow DOM</li>
           <li>Viewport-fixed layout with compact density on narrow screens or when the panel is resized below ~240px</li>
@@ -183,10 +193,13 @@ media.canvas(myCanvasElement);</code></pre>
 
         <h3>Constructor</h3>
         <ul class="api">
-          <li><code>new DHGui(title?, container?, options?)</code> — create a panel (defaults: <code>'DHGui'</code>, <code>document.body</code>, <code>{ width: 280, searchEnabled: true, searchZIndex: 2147483000, theme: 'toggle' }</code>)</li>
+          <li><code>new DHGui(title?, container?, options?)</code> — create a panel (defaults: <code>'DHGui'</code>, <code>document.body</code>, <code>{ width: 280, searchEnabled: true, searchZIndex: 2147483000, allowLocalSave: true, autoSaveToLocalStorage: false, localStorageKey: 'DHGuiStorage', theme: 'toggle' }</code>)</li>
           <li><code>options.width</code> — initial panel width in pixels</li>
           <li><code>options.searchEnabled</code> — show search icon in the title bar (default <code>true</code>)</li>
           <li><code>options.searchZIndex</code> — <code>z-index</code> of the search overlay host</li>
+          <li><code>options.allowLocalSave</code> — show the save icon in the title bar; clicking copies all panel data to the clipboard (default <code>true</code>)</li>
+          <li><code>options.autoSaveToLocalStorage</code> — save changes to <code>localStorage</code> automatically and restore them at start (default <code>false</code>)</li>
+          <li><code>options.localStorageKey</code> — <code>localStorage</code> key for auto-save and for <code>saveLocal()</code> / <code>loadLocal()</code> (default <code>'DHGuiStorage'</code>)</li>
           <li><code>options.theme</code> — <code>'toggle'</code> (default, show theme button), or fixed <code>'dark'</code> / <code>'light'</code></li>
         </ul>
 
@@ -194,18 +207,18 @@ media.canvas(myCanvasElement);</code></pre>
         <ul class="api">
           <li><code>int(name, value?, min?, max?)</code> — integer slider + input (<strong>Shift+drag</strong> = ±1 per step)</li>
           <li><code>float(name, value?, min?, max?)</code> — float slider + input (<strong>Shift+drag</strong> = fine step; see <code>decimals()</code>)</li>
-          <li><code>color(name, value?)</code> — color picker (hex)</li>
+          <li><code>color(name, value?)</code> — color picker (hex); the text field accepts any CSS color — hex, <code>rgb()</code> / <code>rgba()</code>, <code>hsl()</code> / <code>hsla()</code>, HTML color names — and shows the resulting hex (invalid text falls back to black)</li>
           <li><code>checkbox(name, value?)</code> — boolean toggle</li>
           <li><code>select(name, values, selectedValue?)</code> — dropdown</li>
           <li><code>button(name, callback)</code> — clickable action</li>
           <li><code>text(value?)</code> — read-only text</li>
           <li><code>image(src)</code> — image preview (URL or <code>HTMLImageElement</code>)</li>
           <li><code>canvas(canvas)</code> — live <code>HTMLCanvasElement</code> preview</li>
-          <li><code>pose2d(name, value?)</code> — 2D pad (10×10 grid + draggable point); value <code>{ x, y }</code> in <code>0..1</code>; live readout + animated reset</li>
+          <li><code>pose2d(name, value?)</code> — 2D pad (10×10 grid + draggable point); value <code>{ x, y }</code> in <code>0..1</code>; live readout + animated reset; <strong>Shift+drag</strong> = fine movement</li>
           <li><code>pose3d(name, value?)</code> — orientation cube you can drag; value unit quaternion <code>{ x, y, z, w }</code>; <strong>Shift+drag</strong> = fine rotation; live readout + animated reset</li>
-          <li><code>angle(name, value?)</code> — angle dial (ray + handle); value radians in <code>[0, 2π)</code>, <code>0</code> = +X, CCW; UI shows degrees; live readout + animated reset</li>
-          <li><code>joystick(name, value?)</code> — joystick pad (unit disk); value <code>{ x, y }</code> in <code>[-1, 1]</code>, clamped to circle</li>
-          <li><code>bezier(name, value?)</code> — cubic-bezier easing editor; value <code>{ x1, y1, x2, y2 }</code> (CSS <code>cubic-bezier</code>)</li>
+          <li><code>angle(name, value?)</code> — angle dial (ray + handle); value radians in <code>[0, 2π)</code>, <code>0</code> = +X, CCW; UI shows degrees; live readout + animated reset; <strong>Shift+drag</strong> = fine rotation</li>
+          <li><code>joystick(name, value?)</code> — joystick pad (unit disk); value <code>{ x, y }</code> in <code>[-1, 1]</code>, clamped to circle; <strong>Shift+drag</strong> = fine movement</li>
+          <li><code>bezier(name, value?)</code> — cubic-bezier easing editor; value <code>{ x1, y1, x2, y2 }</code> (CSS <code>cubic-bezier</code>); <strong>Shift+drag</strong> = fine movement</li>
           <li><code>range(name, value?, boundMin?, boundMax?)</code> — dual-thumb range; value <code>{ min, max }</code></li>
           <li><code>gradient(name, value?)</code> — gradient stops <code>[{ offset, color }, …]</code>; drag / drag away to remove / double-click recolor / click empty to add (min 2 stops)</li>
         </ul>
@@ -235,6 +248,8 @@ media.canvas(myCanvasElement);</code></pre>
           <li><code>import(obj, options?)</code> — build UI from an object; optional <code>name</code> / <code>filter</code>. Detects colors as hex strings, packed ints (<code>0xRRGGBB</code> / keys with “color”), and <code>{ r, g, b[, a] }</code></li>
           <li><code>connect(obj, level?)</code> — bind a live object with max nesting depth (DHGui only, default <code>4</code>); same color detection as <code>import()</code></li>
           <li><code>exportJSON()</code> — export controller values and folder structure</li>
+          <li><code>getDataObject()</code> — whole panel as one data object (same shape as a folder's <code>getDataObject()</code>)</li>
+          <li><code>copyData()</code> — copy all panel data to the clipboard as a JS object literal</li>
           <li><code>loadJSON(data)</code> — apply exported values to the existing structure</li>
           <li><code>saveLocal(storageKey?)</code> — persist state to <code>localStorage</code> (DHGui only)</li>
           <li><code>loadLocal(storageKey?)</code> — restore state from <code>localStorage</code> (DHGui only)</li>
@@ -281,6 +296,10 @@ media.canvas(myCanvasElement);</code></pre>
 
     <script id="app-entry-loader">
       (function () {
+        var root = document.documentElement;
+        var reveal = function () {
+          root.classList.remove('_loading');
+        };
         var script = document.createElement('script');
         script.type = 'module';
         script.async = false;
@@ -288,6 +307,12 @@ media.canvas(myCanvasElement);</code></pre>
         var entry = isViteDev ? 'src/main.js' : 'assets/index.js';
         var src = new URL(entry, location.href).href.split('?')[0];
         script.src = isViteDev ? src : src + '?v=' + Date.now();
+        // Safety net: main.js reveals the page itself after setup; also reveal on
+        // load / error / window load so a failed script never leaves the page hidden.
+        script.addEventListener('load', reveal);
+        script.addEventListener('error', reveal);
+        window.addEventListener('load', reveal);
+        setTimeout(reveal, 4000);
         document.body.appendChild(script);
         document.getElementById('app-entry-loader').remove();
       })();

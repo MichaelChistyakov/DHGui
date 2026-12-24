@@ -54,3 +54,6 @@ media.canvas(createBouncingCirclesCanvas(280, 160))
 const actions = gui.folder('Actions')
 actions.button('Reset all', () => gui.reset())
 actions.button('Export JSON', () => console.log(gui.exportJSON()))
+
+// Styles are applied and the UI is built — reveal the page with a quick fade
+document.documentElement.classList.remove('_loading')
