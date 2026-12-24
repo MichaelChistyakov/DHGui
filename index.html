@@ -194,11 +194,10 @@ media.canvas(myCanvasElement);</code></pre>
 
         <h3>Constructor</h3>
         <ul class="api">
-          <li><code>new DHGui(title?, container?, options?)</code> — create a panel (defaults: <code>'DHGui'</code>, <code>document.body</code>, <code>{ width: 280, searchEnabled: true, searchZIndex: 2147483000, allowLocalSave: true, autoSaveToLocalStorage: false, localStorageKey: 'DHGuiStorage', theme: 'toggle' }</code>)</li>
+          <li><code>new DHGui(title?, container?, options?)</code> — create a panel (defaults: <code>'DHGui'</code>, <code>document.body</code>, <code>{ width: 280, searchEnabled: true, searchZIndex: 2147483000, autoSaveToLocalStorage: false, localStorageKey: 'DHGuiStorage', theme: 'toggle' }</code>)</li>
           <li><code>options.width</code> — initial panel width in pixels</li>
           <li><code>options.searchEnabled</code> — show search icon in the title bar (default <code>true</code>)</li>
           <li><code>options.searchZIndex</code> — <code>z-index</code> of the search overlay host</li>
-          <li><code>options.allowLocalSave</code> — show the save icon in the title bar; clicking copies all panel data to the clipboard (default <code>true</code>)</li>
           <li><code>options.autoSaveToLocalStorage</code> — save changes to <code>localStorage</code> automatically and restore them at start (default <code>false</code>)</li>
           <li><code>options.localStorageKey</code> — <code>localStorage</code> key for auto-save and for <code>saveLocal()</code> / <code>loadLocal()</code> (default <code>'DHGuiStorage'</code>)</li>
           <li><code>options.theme</code> — <code>'toggle'</code> (default, show theme button), or fixed <code>'dark'</code> / <code>'light'</code></li>

@@ -6337,7 +6337,6 @@ class DHGui {
      * @param {number} [options.width=280] - Initial panel width in pixels
      * @param {boolean} [options.searchEnabled=true] - Show search icon in the title bar
      * @param {number} [options.searchZIndex=2147483000] - z-index of the search overlay host
-     * @param {boolean} [options.allowLocalSave=true] - Show the save icon in the title bar (copies all panel data to the clipboard)
      * @param {boolean} [options.autoSaveToLocalStorage=false] - Save changes to localStorage automatically and restore them at start
      * @param {string} [options.localStorageKey='DHGuiStorage'] - localStorage key for auto-save and saveLocal()/loadLocal()
      * @param {'toggle'|'dark'|'light'} [options.theme='toggle'] - Theme mode: toggle button, or fixed dark/light
@@ -6351,7 +6350,6 @@ class DHGui {
         this._width = options.width !== undefined ? options.width : 280;
         this._searchEnabled = options.searchEnabled !== false;
         this._searchZIndex = options.searchZIndex !== undefined ? options.searchZIndex : 2147483000;
-        this._allowLocalSave = options.allowLocalSave !== false;
         this._autoSaveToLocalStorage = options.autoSaveToLocalStorage === true;
         this._localStorageKey =
             typeof options.localStorageKey === 'string' && options.localStorageKey.trim()
@@ -6401,14 +6399,13 @@ class DHGui {
 
         this.$title = document.createElement('div');
         this.$title.classList.add('title');
+        // The title bar always carries the copy button, so its offset classes assume it
+        this.$title.classList.add('_has-save');
         if (this._searchEnabled) {
             this.$title.classList.add('_has-search');
         }
         if (this._themeToggleEnabled) {
             this.$title.classList.add('_has-theme');
-        }
-        if (this._allowLocalSave) {
-            this.$title.classList.add('_has-save');
         }
 
         // Create triangle icon
@@ -6426,23 +6423,19 @@ class DHGui {
         titleTextSpan.classList.add('title-text');
         this.$title.appendChild(titleTextSpan);
 
-        // Optional copy button: copies all panel data to the clipboard (same icon as folder copy)
-        if (this._allowLocalSave) {
-            this.$localSave = document.createElement('button');
-            this.$localSave.type = 'button';
-            this.$localSave.classList.add('title-icon', 'local-save');
-            this.$localSave.tabIndex = -1;
-            this.$localSave.title = 'Copy all data';
-            this.$localSave.setAttribute('aria-label', 'Copy all data');
-            this.$localSave.innerHTML = ICON_FOLDER_COPY;
-            this.$localSave.addEventListener('click', (e) => {
-                e.stopPropagation();
-                this.copyData();
-            });
-            this.$title.appendChild(this.$localSave);
-        } else {
-            this.$localSave = null;
-        }
+        // Copy button: copies all panel data to the clipboard (same icon as folder copy)
+        this.$localSave = document.createElement('button');
+        this.$localSave.type = 'button';
+        this.$localSave.classList.add('title-icon', 'local-save');
+        this.$localSave.tabIndex = -1;
+        this.$localSave.title = 'Copy all data';
+        this.$localSave.setAttribute('aria-label', 'Copy all data');
+        this.$localSave.innerHTML = ICON_FOLDER_COPY;
+        this.$localSave.addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.copyData();
+        });
+        this.$title.appendChild(this.$localSave);
 
         // Panel reset button: restores every controller to its initial value
         this.$panelReset = document.createElement('button');

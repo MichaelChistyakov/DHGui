@@ -20,7 +20,7 @@ Drop in a single file, bind your settings object, and iterate in real time. Hold
 - Auto-generate UI from objects via `import()` and `connect()`
 - Color detection for hex strings, packed ints (`0xRRGGBB`), and `{ r, g, b[, a] }`
 - Persist state with `exportJSON()`, `saveLocal()`, `loadLocal()`
-- Copy button in the title bar (same icon as folder copy): copies all panel data to the clipboard as a JS object literal, the same way a folder's copy button does (`allowLocalSave`)
+- Copy button in the title bar (same icon as folder copy, always shown): copies all panel data to the clipboard as a JS object literal, the same way a folder's copy button does
 - Optional auto-save to `localStorage` (`autoSaveToLocalStorage`, default `false`): changes are saved automatically and restored at start
 - Draggable panel, resizable width, shake gesture to toggle folders
 - Dark & light themes (`theme: 'toggle' | 'dark' | 'light'`), style isolation via Shadow DOM
@@ -95,7 +95,7 @@ media.canvas(myCanvasElement);
 
 ```js
 new DHGui(title?, container?, options?)
-// options defaults: { width: 280, searchEnabled: true, searchZIndex: 2147483000, allowLocalSave: true, autoSaveToLocalStorage: false, localStorageKey: 'DHGuiStorage', theme: 'toggle' }
+// options defaults: { width: 280, searchEnabled: true, searchZIndex: 2147483000, autoSaveToLocalStorage: false, localStorageKey: 'DHGuiStorage', theme: 'toggle' }
 ```
 
 | Option | Default | Description |
@@ -103,7 +103,6 @@ new DHGui(title?, container?, options?)
 | `width` | `280` | Initial panel width (px) |
 | `searchEnabled` | `true` | Show search icon in the title bar |
 | `searchZIndex` | `2147483000` | `z-index` of the search overlay |
-| `allowLocalSave` | `true` | Show the save icon in the title bar; clicking copies all panel data to the clipboard |
 | `autoSaveToLocalStorage` | `false` | Save changes to `localStorage` automatically and restore them at start |
 | `localStorageKey` | `'DHGuiStorage'` | `localStorage` key for auto-save and for `saveLocal()` / `loadLocal()` |
 | `theme` | `'toggle'` | `'toggle'` shows the theme button; `'dark'` / `'light'` lock a fixed theme |
